@@ -89,6 +89,12 @@ class Cafe extends Phaser.Scene {
 
     // 같이 보이기
     this.others = new Map();
+    this.joinNet();
+    addEventListener('beforeunload', () => this.room.leave());
+    this.input.keyboard.on('keydown', e => { const i = '1234'.indexOf(e.key); if (i >= 0 && !modalOpen()) sendEmoji(EMOJI[i]); });
+  }
+
+  joinNet() {   // 처음 + 실명 넣다가 다른 기기의 나로 합쳐졌을 때 (id가 바뀜)
     this.sentAt = 0; this.lastSent = null;
     this.room = net.joinRoom({ ...S.me, x: this.me.x, y: this.me.y }, {
       onState: list => { for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
@@ -98,8 +104,6 @@ class Cafe extends Phaser.Scene {
       onEmoji: e => { const o = this.others.get(e.id); if (o) this.bubble(o, e.e); },
       onJoin: () => { this.lastSent = null; },
     });
-    addEventListener('beforeunload', () => this.room.leave());
-    this.input.keyboard.on('keydown', e => { const i = '1234'.indexOf(e.key); if (i >= 0 && !modalOpen()) sendEmoji(EMOJI[i]); });
   }
 
   slotWork(k) { return byId(S.order[k]); }
@@ -308,7 +312,7 @@ function openWork(id) {
       <aside class="wstory"><h3>만든 이야기</h3>${story || '<p class="note">아직 이야기가 없어요.</p>'}</aside>
     </div>`, { wide: true });
   const h = b.querySelector('[data-act=heart]');
-  if (h) h.onclick = async () => { try { S.me = await net.toggleHeart(w.id); openWork(id); } catch (e) { alert(e.message); } };
+  if (h) h.onclick = () => needName('하트를 누르려면').then(async () => { try { S.me = await net.toggleHeart(w.id); } catch (e) { alert(e.message); } openWork(id); });
   b.querySelector('[data-act=prev]')?.addEventListener('click', () => go(-1));
   b.querySelector('[data-act=next]')?.addEventListener('click', () => go(1));
   b.querySelector('[data-act=edit]')?.addEventListener('click', () => openUpload(w));
@@ -397,28 +401,37 @@ async function reloadWorks() {
 }
 
 document.getElementById('btn-list').onclick = openList;
-document.getElementById('btn-upload').onclick = () => openUpload();
+document.getElementById('btn-upload').onclick = () => needName('작품을 올리려면').then(() => openUpload());
 document.getElementById('btn-me').onclick = openMe;
 document.getElementById('emoji').innerHTML = EMOJI.map((e, i) => `<button class="px" data-e="${i}" title="${i + 1}">${e}</button>`).join('');
 document.getElementById('emoji').onclick = ev => { const b = ev.target.closest('[data-e]'); if (b) sendEmoji(EMOJI[+b.dataset.e]); };
 
-// ── 입장 → 게임 시작
-function entry() {
+// ── 실명 + 숫자 4자리: 처음 하트·올리기 때 한 번만 (12/17 사용자: 입장은 이름 없이 바로)
+function needName(why) {
+  if (S.me.named) return Promise.resolve();
   return new Promise(resolve => {
-    const b = showModal(`<h1 class="logo">방과후 작업실 카페</h1>
-      <p>선생님들이 만든 웹앱이 노트북마다 켜져 있어요. 걸어 다니며 구경하고, 마음에 드는 작품에 하트를 눌러 주세요.</p>` + form([
-      { name: 'real', label: '실명 (관리자만 봐요)', required: true, max: 20 },
-      { name: 'nick', label: '별명 (머리 위에 보여요)', required: true, max: 12 },
-      { name: 'pin', label: '숫자 4자리 (다른 기기로 들어올 때 써요)', type: 'password', inputmode: 'numeric', required: true, max: 4 },
-    ], '들어가기') + (net.ONLINE ? '' : '<p class="note small">연습 모드 — 서버에 아직 연결 안 됨. 이 기기에만 저장돼요.</p>'), { closable: false });
+    const b = showModal(`<h2>실명을 알려 주세요</h2>
+      <p>${esc(why)} 한 번만 필요해요. 실명은 관리자만 보고, 다른 사람에게는 별명만 보여요.</p>` + form([
+      { name: 'real', label: '실명', required: true, max: 20 },
+      { name: 'pin', label: '숫자 4자리 (다른 기기에서 같은 이름으로 들어올 때 써요)', type: 'password', inputmode: 'numeric', required: true, max: 4 },
+    ], '확인'));
     bindForm(b, async v => {
-      const char = rnd(CHARS);   // 처음엔 무작위 (12/17)
-      const me = await net.join(v.real, v.nick, v.pin, char);
-      hideModal(); resolve(me);
+      const old = S.me.id;
+      S.me = await net.claimName(v.real, v.pin);
+      if (S.me.id !== old) {   // 다른 기기에서 쓰던 나로 합쳐짐 → 별명·캐릭터·같이 보이기 다시
+        const sc = window.__scene;
+        if (sc) { sc.room.leave(); sc.joinNet(); sc.setChar(S.me.char); }
+        await reloadWorks();
+      }
+      hideModal(); resolve();
     });
   });
 }
 
+// ── 입장 → 게임 시작 (이름 없이 바로. 별명은 무작위 "손님 NN", '나'에서 바꿈)
+function entry() {
+  return net.join(`손님 ${10 + Math.floor(Math.random() * 90)}`, rnd(CHARS));   // 캐릭터도 처음엔 무작위
+}
 (async () => {
   S.me = await net.start();
   if (!S.me) S.me = await entry();

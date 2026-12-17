@@ -19,9 +19,9 @@ async function load() {
   document.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === d.vote_state));
   $('rank').innerHTML = d.ranking.map((r, i) => `<tr><td>${i + 1}</td><td class="n">${r.hearts}</td>
     <td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.hidden ? ' <span class="note">(숨김)</span>' : ''}</td>
-    <td>${esc(r.real_name)} <span class="note">${esc(r.nickname)}</span></td>
+    <td>${r.real_name ? esc(r.real_name) : '<span class="err">실명 없음</span>'} <span class="note">${esc(r.nickname)}</span></td>
     <td class="note">${(r.voters || []).map(v => esc(v.real_name)).join(', ')}</td></tr>`).join('') || '<tr><td colspan="5" class="note">아직 작품이 없어요</td></tr>';
-  $('pcount').textContent = `${d.players.length}명`;
+  $('pcount').textContent = `${d.players.length}명 (실명 넣은 사람)` + (d.guests ? ` · 이름 없이 구경만 ${d.guests}명` : '');
   $('players').innerHTML = d.players.map(p => `<tr><td>${esc(p.real_name)}</td><td>${esc(p.nickname)}</td><td>${p.works}</td>
     <td>${p.locked ? '<b class="err">잠김</b> ' : ''}<button data-reset="${p.id}" data-name="${esc(p.real_name)}">4자리 초기화</button></td></tr>`).join('');
   $('upd').textContent = '· ' + new Date().toLocaleTimeString('ko-KR');

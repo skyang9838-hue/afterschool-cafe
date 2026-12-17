@@ -18,7 +18,8 @@ const L = {
 };
 const fake = {
   me: () => L.get('me'),
-  join: (real, nick, pin, char) => { const m = { id: 'local', nickname: nick, char, hearts: [], vote_state: 'before' }; L.set('me', m); return m; },
+  join: (nick, char) => { const m = { id: 'local', nickname: nick, char, named: false, hearts: [], vote_state: 'before' }; L.set('me', m); return m; },
+  claimName: () => { const m = { ...L.get('me'), named: true }; L.set('me', m); return m; },
   updateMe: (nick, char) => { const m = { ...L.get('me'), nickname: nick || L.get('me').nickname, char: char || L.get('me').char }; L.set('me', m); return m; },
   works: () => L.get('works') || [],
   saveWork: w => {
@@ -38,7 +39,9 @@ export async function start() {
   if (!data.session) { const r = await sb.auth.signInAnonymously(); if (r.error) throw new Error(r.error.message); }
   return rpc('me');
 }
-export const join = (real, nick, pin, char) => ONLINE ? rpc('join_cafe', { p_real: real, p_nick: nick, p_pin: pin, p_char: char }) : fake.join(real, nick, pin, char);
+export const join = (nick, char) => ONLINE ? rpc('join_cafe', { p_nick: nick, p_char: char }) : fake.join(nick, char);
+// 실명 + 4자리: 처음 하트·올리기 때 한 번
+export const claimName = (real, pin) => ONLINE ? rpc('claim_name', { p_real: real, p_pin: pin }) : fake.claimName(real, pin);
 export const updateMe = (nick, char) => ONLINE ? rpc('update_me', { p_nick: nick, p_char: char }) : fake.updateMe(nick, char);
 export const listWorks = () => ONLINE ? rpc('list_works') : fake.works();
 export const saveWork = w => ONLINE
