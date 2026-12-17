@@ -41,3 +41,29 @@ details{margin:8px 0}summary{cursor:pointer;color:#e8d3b6}.story{white-space:pre
 .ch.on{border-color:#e0a25e}
 #emoji{position:fixed;left:50%;top:16px;transform:translateX(-50%);display:flex;gap:10px}
 #emoji button.px{font-size:20px;padding:6px 10px}
+/* 작품 창: 작품 화면 + 옆에 만든 이야기 (폰은 아래로) */
+#modal .card.wide{width:min(1200px,95vw)}
+.wtop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-right:28px}
+.wtop .nav{display:flex;align-items:center;gap:10px}.wtop .nav button.px{padding:6px 12px}
+.wbody{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+.wstory{background:#2a190f;padding:14px 16px;max-height:min(56vh,520px);overflow:auto;margin-top:10px}
+.wstory h3{margin:0 0 8px;font-size:17px}.wstory h4{margin:12px 0 4px;font-size:14px;color:#e0a25e}
+.wstory .story{margin:0;line-height:1.6}
+@media (max-width:820px){.wbody{grid-template-columns:1fr}.wstory{max-height:none}}
+/* 목록 카드 */
+#modal .list{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+#modal .item{display:flex;flex-direction:column;gap:6px}
+#modal .item:hover{background:#3a2416}
+#modal .thumb{background:#1d2a44 center/cover}
+img.thumbnow{width:192px;aspect-ratio:16/10;object-fit:cover;border:3px solid #6b4128}
+#modal{z-index:10}
+/* 가까이 간 노트북 미리보기 카드 (화면 아래 가운데, 안내 위) */
+#peek{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);width:260px;padding:10px;display:flex;flex-direction:column;gap:4px;pointer-events:none}
+#peek img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+#peek b{font-size:16px}#peek span{font-size:13px;color:#c9a882}
+@media (pointer:coarse){
+  #hud{top:12px;right:12px;bottom:auto;gap:10px}#hud button.px{font-size:13px;padding:8px 10px}
+  #emoji{left:auto;right:16px;top:auto;bottom:40px;transform:none;gap:8px}#emoji button.px{font-size:18px;padding:5px 8px}
+  #tip{bottom:auto;top:66px;font-size:13px}
+  #peek{width:150px;bottom:auto;top:104px;padding:7px}#peek b{font-size:14px}#peek span{display:none}
+}

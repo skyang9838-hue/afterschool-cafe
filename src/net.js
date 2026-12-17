@@ -65,3 +65,13 @@ export function joinRoom(me, h) {
     leave: () => sb.removeChannel(ch),
   };
 }
+
+// ── 썸네일: 그림(blob)을 thumbs 통의 내 폴더에 올리고 공개 주소를 돌려줌. 연습 모드는 data URL
+export async function uploadThumb(blob) {
+  if (!ONLINE) return await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+  const { data: { user } } = await sb.auth.getUser();
+  const path = `${user.id}/${Date.now()}.webp`;
+  const { error } = await sb.storage.from('thumbs').upload(path, blob, { contentType: blob.type || 'image/webp', upsert: false });
+  if (error) throw new Error(error.message);
+  return sb.storage.from('thumbs').getPublicUrl(path).data.publicUrl;
+}

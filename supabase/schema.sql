@@ -121,6 +121,9 @@ begin
   if (select vote_state from settings) = 'closed' then raise exception '마감됐어요'; end if;
   if p_url !~* '^https?://' then raise exception '주소는 http로 시작해야 해요'; end if;
   if length(btrim(p_title)) < 1 then raise exception '제목을 넣어 주세요'; end if;
+  if length(coalesce(p_story, '')) > 3000 then raise exception '이야기가 너무 길어요'; end if;
+  -- 썸네일은 우리 저장소(thumbs 통) 주소만
+  if p_thumb is not null and p_thumb not like 'https://xswxzxazwycaesopthyf.supabase.co/storage/v1/object/public/thumbs/%' then raise exception '썸네일 주소가 이상해요'; end if;
   if p_id is null then
     if (select count(*) from works) >= 40 then raise exception '자리가 다 찼어요 (40개)'; end if;
     insert into works (owner, url, title, summary, story, thumb_url)
@@ -204,3 +207,11 @@ begin
   update settings set admin_hash = crypt(p_new, gen_salt('bf')) where id = 1;
 end $$;
 grant execute on function admin_set_password(text, text) to anon, authenticated;
+
+-- 썸네일 저장소: 공개 읽기, 올리기는 입장한 사람이 자기 폴더(auth uid)에만, 300KB·그림만
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('thumbs', 'thumbs', true, 300000, array['image/webp', 'image/jpeg', 'image/png'])
+on conflict (id) do update set public = true, file_size_limit = 300000, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "thumbs_insert_own" on storage.objects;
+create policy "thumbs_insert_own" on storage.objects for insert to authenticated
+  with check (bucket_id = 'thumbs' and (storage.foldername(name))[1] = auth.uid()::text);

@@ -1,19 +1,26 @@
-// 방과후 작업실 카페 — 첫 판 (큰 맵·걷기·노트북=작품·목록). 서버(Supabase)는 아직 없음.
+// 방과후 작업실 카페 — 큰 맵·걷기·노트북=작품·목록·하트·같이 보이기
 import Phaser from 'phaser';
 import { W, H, WALL_H, buildMap, footBlocks } from './map.js';
 import * as net from './net.js';
 import { esc, showModal, hideModal, modalOpen, form, bindForm } from './ui.js';
 
-const VIEW_W = 1280, VIEW_H = 800;  // 화면에 보이는 크기 (게임 좌표)
+const ZOOM = 1.5;                   // 예전 화면(1280×800 맞춤)보다 1.5배 크게 (12/17 사용자)
 const SPEED = 220;                  // 걷기 px/초
-const NEAR = 80;                    // 노트북 서서 보는 자리에서 이만큼 안이면 안내
+const NEAR = 80;                    // 노트북 보는 자리에서 이만큼 안이면 안내
 const CHARS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '18'];  // 손님 캐릭터 (16·17 = 카운터 직원)
 const STAFF = '16';
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 const MAP = buildMap();
-// 상태: 나·작품. 노트북 i번 = 작품 목록 i번째 (올린 순서대로 자리가 참)
-const S = { me: null, works: [] };
-const workAt = i => S.works[i] || null;
+// 상태. order = 이번 접속에서 정한 작품 순서(무작위, 사람마다·접속마다 다름). order[k]번째 작품이 자리 k에 앉음
+const S = { me: null, works: [], order: [] };
+const byId = id => S.works.find(w => w.id === id) || null;
+function syncOrder() {   // 있던 작품은 자리 유지, 사라진 건 빼고, 새 작품은 무작위로 뒤에 붙임
+  const ids = new Set(S.works.map(w => w.id));
+  S.order = S.order.filter(id => ids.has(id));
+  S.order.push(...shuffle(S.works.map(w => w.id).filter(id => !S.order.includes(id))));
+}
 const EMOJI = ['❤️', '😭', '😮', '👍'];
 function sendEmoji(e) {
   const sc = window.__scene; if (!sc) return;
@@ -21,10 +28,16 @@ function sendEmoji(e) {
   sc.bubble(sc.myBubble, e);
   sc.room.emoji({ id: S.me.id, e });
 }
+function parseStory(s) {
+  if (!s) return {};
+  try { const o = JSON.parse(s); if (o && typeof o === 'object') return o; } catch {}
+  return { why: s };   // 예전 글 한 칸
+}
 
 class Cafe extends Phaser.Scene {
   preload() {
-    const names = ['table4', 'table2', 'table_round', 'laptop_front', 'laptop_back', 'lamp', 'sofa', 'chair',
+    this.load.setCORS('anonymous');
+    const names = ['table4', 'table2', 'table_round', 'laptop_front', 'lamp', 'sofa', 'chair',
       'plant', 'bookshelf', 'mug', 'floor', 'wall_window', 'wall_plain', 'pendant', 'counter', 'cake', 'rug_rect', 'rug_round'];
     names.forEach(n => this.load.image(n, `assets/${n}.png`));
     [...CHARS, STAFF].forEach(c => this.load.spritesheet('c' + c, `assets/chars/${c}.png`, { frameWidth: 64, frameHeight: 102 }));
@@ -32,57 +45,45 @@ class Cafe extends Phaser.Scene {
 
   create() {
     this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
-    // 벽: 창문 둘·민벽 하나 반복
     for (let x = 0, i = 0; x < W; i++) {
       const k = i % 3 === 2 ? 'wall_plain' : 'wall_window';
       const img = this.add.image(x, 0, k).setOrigin(0).setDisplaySize(k === 'wall_plain' ? 160 : 192, WALL_H);
       x += img.displayWidth;
     }
-    const glow = this.makeGlow();
+    this.makeGlow();
     for (let x = 160; x < W; x += 320) { this.add.image(x, 0, 'pendant').setOrigin(0.5, 0).setDepth(2000); MAP.glows.push([x, 90]); }
-
     for (const [k, x, y, s, d] of MAP.props) {
       const img = this.add.image(x, y, k).setOrigin(0.5, 1);
       if (s) img.setScale(s);
       img.setDepth(d ?? y);
     }
-    this.laptops = MAP.laptops.map(({ x, y, side, ty }, i) => {
-      const img = this.add.image(x, y, side === 'front' ? 'laptop_front' : 'laptop_back').setOrigin(0.5, 1).setDepth(ty + 2)
-        .setInteractive({ useHandCursor: true });
-      img.on('pointerdown', () => openWork(i));
-      img.spot = { x, y: side === 'front' ? ty + 30 : ty - 115 };  // 서서 보는 자리 (뒷모습 노트북은 테이블 뒤쪽에서)
-      return img;
-    });
     for (const [x, y, ty] of MAP.lamps) this.add.image(x, y, 'lamp').setOrigin(0.5, 1).setDepth(ty + 3);
     this.block = [...MAP.block, ...footBlocks(this, MAP.props)];
 
-    // 밤 조명: 살짝 어둡게 + 램프·조명 둘레 주황빛
     this.add.rectangle(0, 0, W, H, 0x0a0614, 0.28).setOrigin(0).setDepth(5000);
     for (const [x, y] of MAP.glows)
-      this.add.image(x, y, glow).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5).setDepth(5001).setScale(1.5);
+      this.add.image(x, y, 'glow').setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5).setDepth(5001).setScale(1.5);
+    this.add.sprite(1580, 290, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(339);   // 카운터 직원
 
-    // NPC: 뒤쪽 의자 절반쯤에 앉아 작업 (앞 보고 앉은 프레임 16)
-    MAP.seats.forEach((st, i) => {
-      if (i % 3 === 1) return;
-      const c = CHARS[(i * 7) % CHARS.length];
-      this.add.sprite(st.x, st.y, 'c' + c, 16).setOrigin(0.5, 1).setDepth(st.ty - 1);
-    });
-    // 카운터 직원: 카운터 뒤에 서 있음
-    this.add.sprite(1580, 290, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(339);
-
-    // 걷기 동작: 캐릭터마다
     for (const c of CHARS) ['down', 'left', 'right', 'up'].forEach((d, r) =>
       this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 }));
-    // 나
     this.myChar = CHARS.includes(S.me.char) ? S.me.char : CHARS[0];
     this.me = this.add.sprite(1130, 1200, 'c' + this.myChar, 1).setOrigin(0.5, 1);
     this.dir = 'up';
-    this.name = this.add.text(0, 0, S.me.nickname, { fontFamily: 'Pretendard', fontSize: '18px', fontStyle: '700', color: '#fff3dd', stroke: '#1c0f08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(6000);
+    this.name = this.add.text(0, 0, S.me.nickname, { fontFamily: 'Pretendard', fontSize: '18px', fontStyle: '700', color: '#fff3dd', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
 
-    // 화면이 나를 따라감 (맵이 화면보다 커지면 효과가 남)
-    this.cameras.main.setBounds(0, 0, W, H).startFollow(this.me, true, 0.15, 0.15);
+    // 화면: 창 크기 그대로 꽉 채우고(검은 여백 없음) 1.5배로 당겨서 따라감
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, W, H).startFollow(this.me, true, 0.15, 0.15);
+    const fit = () => { const { width, height } = this.scale; cam.setZoom(Math.max(1, ZOOM * Math.min(width / 1280, height / 800))); };
+    fit(); this.scale.on('resize', fit);
+
     this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,E,SPACE');
-    this.input.keyboard.on('keydown', e => { if ((e.key === 'e' || e.key === ' ') && this.near != null && !modalOpen()) openWork(this.near); });
+    this.input.keyboard.on('keydown', e => { if ((e.key === 'e' || e.key === ' ') && this.near != null && !modalOpen()) openWork(this.slotWork(this.near)?.id); });
+
+    this.seatLayer = [];   // 자리마다 놓은 것들 (다시 그릴 때 지움)
+    this.thumbKeys = new Map();
+    this.makeCard();
     this.refreshLaptops();
     window.__scene = this;
 
@@ -90,17 +91,69 @@ class Cafe extends Phaser.Scene {
     this.others = new Map();
     this.sentAt = 0; this.lastSent = null;
     this.room = net.joinRoom({ ...S.me, x: this.me.x, y: this.me.y }, {
-      onState: list => {
-        for (const p of list) if (p.id !== S.me.id) this.upsertOther(p);
-      },
+      onState: list => { for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
       onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
       onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
       onEmoji: e => { const o = this.others.get(e.id); if (o) this.bubble(o, e.e); },
-      onJoin: () => { this.lastSent = null; },   // 새로 온 사람에게 내 지금 자리 한 번 보내기
+      onJoin: () => { this.lastSent = null; },
     });
     addEventListener('beforeunload', () => this.room.leave());
     this.input.keyboard.on('keydown', e => { const i = '1234'.indexOf(e.key); if (i >= 0 && !modalOpen()) sendEmoji(EMOJI[i]); });
+  }
+
+  slotWork(k) { return byId(S.order[k]); }
+
+  // 가까이 가면: 머리 위 제목 팻말(맵 안) + 화면 아래 썸네일 카드(HTML)
+  makeCard() {
+    this.sign = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '15px', fontStyle: '700', color: '#fff3dd',
+      backgroundColor: '#3a2416', padding: { x: 8, y: 4 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
+  }
+  showCard(k) {
+    const w = k == null ? null : this.slotWork(k), card = document.getElementById('peek');
+    if (!w) { this.sign.setVisible(false); card.classList.add('hidden'); return; }
+    const s = MAP.slots[k];
+    this.sign.setText(w.title.length > 20 ? w.title.slice(0, 19) + '…' : w.title)
+      .setPosition(s.x, s.seat ? s.seat.y - 104 : s.y - 48).setVisible(true);
+    card.innerHTML = `${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="">` : ''}<b>${esc(w.title)}</b>${w.summary ? `<span>${esc(w.summary)}</span>` : ''}`;
+    card.classList.remove('hidden');
+  }
+
+  // 작품 수만큼만 노트북. 빈 의자엔 장식 손님(커피)
+  refreshLaptops() {
+    this.seatLayer.forEach(o => o.destroy()); this.seatLayer = [];
+    syncOrder();
+    // 썸네일 불러오기 (처음 보는 것만)
+    const need = S.works.filter(w => w.thumb_url && !this.thumbKeys.has(w.thumb_url));
+    need.forEach(w => {
+      const key = 'th' + this.thumbKeys.size;
+      this.thumbKeys.set(w.thumb_url, key);
+      if (w.thumb_url.startsWith('data:')) this.textures.addBase64(key, w.thumb_url);
+      else this.load.image(key, w.thumb_url);
+    });
+    if (need.length) { this.load.once('complete', () => this.refreshLaptops()); this.load.start(); }
+
+    const add = o => { this.seatLayer.push(o); return o; };
+    this.laptops = [];
+    MAP.slots.forEach((s, k) => {
+      const w = this.slotWork(k);
+      if (w) {
+        if (s.seat) add(this.add.sprite(s.seat.x, s.seat.y, 'c' + rnd(CHARS), 16).setOrigin(0.5, 1).setDepth(s.ty - 1));  // 무작위 손님 (누가 만들었는지 숨김)
+        const lap = add(this.add.image(s.x, s.y, 'laptop_front').setOrigin(0.5, 1).setDepth(s.ty + 2).setInteractive({ useHandCursor: true }));
+        lap.on('pointerdown', () => openWork(w.id));
+        // 화면 빛 + 화면 속 썸네일
+        add(this.add.image(s.x, s.y - 28, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002));
+        const key = this.thumbKeys.get(w.thumb_url);
+        if (key && this.textures.exists(key)) add(this.add.image(s.x, s.y - 28.5, key).setDisplaySize(26, 15).setDepth(s.ty + 3));
+        lap.spot = { x: s.x, y: s.ty + 30 };
+        lap.k = k;
+        this.laptops.push(lap);
+      } else if (s.seat && k % 3 === 1) {
+        add(this.add.sprite(s.seat.x, s.seat.y, 'c' + rnd(CHARS), 16).setOrigin(0.5, 1).setDepth(s.ty - 1));   // 장식 손님
+        add(this.add.image(s.x, s.ty - 52, 'mug').setOrigin(0.5, 1).setDepth(s.ty + 4));
+      }
+    });
+    this.near = undefined; this.showCard(null);
   }
 
   upsertOther(p) {
@@ -108,7 +161,7 @@ class Cafe extends Phaser.Scene {
     const ch = CHARS.includes(p.char) ? p.char : CHARS[0];
     if (!o) {
       const spr = this.add.sprite(p.x ?? 1130, p.y ?? 1200, 'c' + ch, 1).setOrigin(0.5, 1);
-      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(6000);
+      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
       o = { spr, label, tx: spr.x, ty: spr.y, d: 'down', moving: false, char: ch };
       this.others.set(p.id, o);
     }
@@ -123,25 +176,18 @@ class Cafe extends Phaser.Scene {
     this.tweens.add({ targets: o.bub, alpha: { from: 1, to: 0 }, delay: 1800, duration: 500, onComplete: () => { o.bub?.destroy(); o.bub = null; } });
   }
 
-  // 작품 있는 노트북은 화면이 켜짐, 빈 자리는 어둡게
-  refreshLaptops() {
-    this.laptops.forEach((l, i) => { l.base = workAt(i) ? 0xffffff : 0x5a4a44; l.setTint(l.base); });
-    this.near = undefined;
-  }
   setChar(c) {
     this.myChar = c; this.me.setTexture('c' + c, { down: 1, left: 5, right: 9, up: 13 }[this.dir]);
     this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.me.x, y: this.me.y });
   }
 
   syncOthers(dt) {
-    // 내 위치: 움직이는 동안만 초당 4번, 멈추면 한 번
     const moving = this.me.anims.isPlaying, now = this.time.now;
     const m = { id: S.me.id, nick: S.me.nickname, char: this.myChar, x: Math.round(this.me.x), y: Math.round(this.me.y), d: this.dir, m: moving };
     const changed = !this.lastSent || this.lastSent.m !== moving || (moving && now - this.sentAt > 250);
     if (changed && (moving || !this.lastSent || this.lastSent.x !== m.x || this.lastSent.y !== m.y || this.lastSent.m)) {
       this.room.move(m); this.sentAt = now; this.lastSent = m;
     }
-    // 다른 사람: 받은 자리 쪽으로 부드럽게. 가까운 20명만 그림 (느린 기기)
     const near = [...this.others.values()].sort((a, b) =>
       Math.hypot(a.spr.x - this.me.x, a.spr.y - this.me.y) - Math.hypot(b.spr.x - this.me.x, b.spr.y - this.me.y));
     near.forEach((o, i) => {
@@ -162,7 +208,6 @@ class Cafe extends Phaser.Scene {
     const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
     grd.addColorStop(0, 'rgba(255,170,80,0.9)'); grd.addColorStop(1, 'rgba(255,120,40,0)');
     g.fillStyle = grd; g.fillRect(0, 0, 256, 256); c.refresh();
-    return 'glow';
   }
 
   blocked(x, y) {
@@ -172,7 +217,7 @@ class Cafe extends Phaser.Scene {
 
   update(_, dtMs) {
     const dt = dtMs / 1000, k = this.keys;
-    if (modalOpen()) { this.me.anims.stop(); return; }   // 창이 떠 있으면 안 걸음 (글 쓰다 WASD가 먹지 않게)
+    if (modalOpen()) { this.me.anims.stop(); return; }
     let vx = (k.RIGHT.isDown || k.D.isDown) - (k.LEFT.isDown || k.A.isDown);
     let vy = (k.DOWN.isDown || k.S.isDown) - (k.UP.isDown || k.W.isDown);
     let power = 1;
@@ -196,16 +241,16 @@ class Cafe extends Phaser.Scene {
     this.name.setPosition(this.me.x, this.me.y - 104).setText(S.me.nickname);
     this.myBubble?.bub?.setPosition(this.me.x, this.me.y - 124);
 
-    // 가까운 노트북
+    // 가까운 노트북 → 썸네일 카드
     let best = null, bd = NEAR;
-    this.laptops.forEach((l, i) => { const d = Phaser.Math.Distance.Between(l.spot.x, l.spot.y, this.me.x, this.me.y); if (d < bd) { bd = d; best = i; } });
+    this.laptops.forEach(l => { const d = Phaser.Math.Distance.Between(l.spot.x, l.spot.y, this.me.x, this.me.y); if (d < bd) { bd = d; best = l.k; } });
     if (best !== this.near) {
       this.near = best;
-      this.laptops.forEach((l, i) => l.setTint(i === best ? 0xfff0b0 : l.base));
+      this.laptops.forEach(l => l.setTint(l.k === best ? 0xfff0b0 : 0xffffff));
+      this.showCard(best);
       const tip = document.getElementById('tip');
       tip.classList.toggle('hidden', best == null);
-      const how = TOUCH ? '노트북을 눌러요' : '노트북을 누르거나 E';
-      if (best != null) tip.textContent = workAt(best) ? `${workAt(best).title} — ${how}` : `빈 자리 — ${how}`;
+      if (best != null) tip.textContent = TOUCH ? '노트북을 눌러 보기' : '노트북을 누르거나 E로 보기';
     }
   }
 }
@@ -231,8 +276,7 @@ if (TOUCH) {
   window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
 }
 
-
-// ── 작품 창
+// ── 작품 창 (←→로 다음 작품: 이번 접속의 무작위 순서대로)
 function heartBox(w) {
   const vs = S.me.vote_state, used = (S.me.hearts || []).length, on = (S.me.hearts || []).includes(w.id);
   if (w.mine) return `<div class="note">내 작품이에요 (내 작품엔 하트를 못 눌러요)</div>`;
@@ -241,52 +285,99 @@ function heartBox(w) {
   return `<button class="px heart ${on ? 'on' : ''}" data-act="heart">${on ? '❤️ 하트 누름 · 다시 누르면 빼기' : '🤍 하트 누르기'}</button>
     <span class="note">남은 하트 ${2 - used}/2</span>`;
 }
-function openWork(i) {
-  const w = workAt(i);
-  if (!w) {
-    const b = showModal(`<h2>빈 자리</h2><p class="note">아직 아무도 안 앉은 노트북이에요.</p><button class="px" data-act="up">여기에 내 작품 올리기</button>`);
-    b.querySelector('[data-act=up]').onclick = () => openUpload();
-    return;
-  }
-  const b = showModal(`<h2>${esc(w.title)}</h2><p>${esc(w.summary)}</p>
-    <div class="frame"><iframe src="${esc(w.url)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" referrerpolicy="no-referrer"></iframe></div>
-    <div class="row"><a class="px btn" href="${esc(w.url)}" target="_blank" rel="noopener">새 창으로 열기 ↗</a>${heartBox(w)}</div>
-    ${w.story ? `<details><summary>만든 이야기</summary><p class="story">${esc(w.story)}</p></details>` : ''}
-    ${w.mine ? `<div class="row"><button class="px" data-act="edit">고치기</button><button class="px" data-act="del">내리기</button></div>` : ''}
-    <p class="note small">화면이 안 뜨면 그 사이트가 퍼가기를 막은 거예요 — "새 창으로 열기"를 눌러 주세요.</p>`, { wide: true });
+const STORY_Q = [
+  ['why', '왜 만들었나요', '어떤 불편·교실 장면에서 시작했는지'],
+  ['tools', '도구 · 걸린 시간', '예: Claude로 저녁 2시간'],
+  ['tips', '만들며 얻은 노하우 · 꿀팁', '막혔던 곳과 푼 방법, 다른 선생님께 알려 주고 싶은 것'],
+];
+function openWork(id) {
+  const w = byId(id); if (!w) return;
+  const pos = S.order.indexOf(id), n = S.order.length;
+  const go = d => openWork(S.order[(pos + d + n) % n]);
+  const st = parseStory(w.story);
+  const story = STORY_Q.filter(([k]) => st[k]).map(([k, q]) => `<h4>${q}</h4><p class="story">${esc(st[k])}</p>`).join('');
+  const b = showModal(`<div class="wtop"><h2>${esc(w.title)}</h2>${n > 1 ? `<span class="nav"><button class="px" data-act="prev" aria-label="이전">←</button><span class="note">${pos + 1}/${n}</span><button class="px" data-act="next" aria-label="다음">→</button></span>` : ''}</div>
+    ${w.summary ? `<p>${esc(w.summary)}</p>` : ''}
+    <div class="wbody">
+      <div class="wmain">
+        <div class="frame"><iframe src="${esc(w.url)}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" referrerpolicy="no-referrer"></iframe></div>
+        <div class="row"><a class="px btn" href="${esc(w.url)}" target="_blank" rel="noopener">새 창으로 열기 ↗</a>${heartBox(w)}</div>
+        ${w.mine ? `<div class="row"><button class="px" data-act="edit">고치기</button><button class="px" data-act="del">내리기</button></div>` : ''}
+        <p class="note small">화면이 안 뜨면 그 사이트가 퍼가기를 막은 거예요 — "새 창으로 열기"를 눌러 주세요.</p>
+      </div>
+      <aside class="wstory"><h3>만든 이야기</h3>${story || '<p class="note">아직 이야기가 없어요.</p>'}</aside>
+    </div>`, { wide: true });
   const h = b.querySelector('[data-act=heart]');
-  if (h) h.onclick = async () => { try { S.me = await net.toggleHeart(w.id); openWork(i); } catch (e) { alert(e.message); } };
+  if (h) h.onclick = async () => { try { S.me = await net.toggleHeart(w.id); openWork(id); } catch (e) { alert(e.message); } };
+  b.querySelector('[data-act=prev]')?.addEventListener('click', () => go(-1));
+  b.querySelector('[data-act=next]')?.addEventListener('click', () => go(1));
   b.querySelector('[data-act=edit]')?.addEventListener('click', () => openUpload(w));
   b.querySelector('[data-act=del]')?.addEventListener('click', async () => {
     if (!confirm('이 작품을 내릴까요?')) return;
     await net.deleteWork(w.id); await reloadWorks(); hideModal();
   });
+  navKeys = n > 1 ? go : null;
+}
+let navKeys = null;
+document.addEventListener('keydown', e => {
+  if (!navKeys || !modalOpen() || !document.querySelector('#modal .wbody')) return;
+  if (e.target.closest?.('input,textarea')) return;
+  if (e.key === 'ArrowLeft') navKeys(-1); else if (e.key === 'ArrowRight') navKeys(1);
+});
+
+// ── 썸네일 만들기: 그림을 480×300(위쪽 기준 잘라 채움) webp로
+async function toThumb(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = 480; c.height = 300;
+  const s = Math.max(480 / bmp.width, 300 / bmp.height);
+  c.getContext('2d').drawImage(bmp, (480 - bmp.width * s) / 2, 0, bmp.width * s, bmp.height * s);
+  return await new Promise(r => c.toBlob(r, 'image/webp', 0.82));
+}
+async function autoThumb(url) {   // 주소로 자동 캡처 (thum.io). 실패하면 null
+  try {
+    const r = await fetch(`https://image.thum.io/get/width/960/crop/600/noanimate/${url}`);
+    if (!r.ok) return null;
+    return await net.uploadThumb(await toThumb(await r.blob()));
+  } catch { return null; }
 }
 
 // ── 작품 올리기·고치기
 function openUpload(w = null) {
+  const st = parseStory(w?.story);
   const b = showModal(`<h2>${w ? '작품 고치기' : '내 작품 올리기'}</h2>` + form([
     { name: 'url', label: '주소', placeholder: 'https://…', value: w?.url, required: true, inputmode: 'url' },
     { name: 'title', label: '제목', value: w?.title, required: true, max: 40 },
     { name: 'summary', label: '한 줄 소개', value: w?.summary, max: 80 },
-    { name: 'story', label: '만든 이야기 (어떤 프롬프트로, 얼마나 걸렸는지)', type: 'textarea', value: w?.story, max: 800 },
+    ...STORY_Q.map(([k, q, ph]) => ({ name: k, label: `만든 이야기 — ${q}`, type: 'textarea', placeholder: ph, value: st[k], max: 800 })),
   ], w ? '고치기' : '올리기'));
+  // 썸네일 칸 (폼 버튼 앞에 끼움)
+  const thumbHtml = `<label>썸네일 그림 <span class="note small">(비워 두면 주소로 자동 캡처해요. 로그인 필요한 앱은 화면 캡처를 넣어 주세요)</span>
+    ${w?.thumb_url ? `<img class="thumbnow" src="${esc(w.thumb_url)}" alt="지금 썸네일">` : ''}
+    <input name="thumb" type="file" accept="image/*"></label>`;
+  b.querySelector('form.f .err').insertAdjacentHTML('beforebegin', thumbHtml);
+  const fileIn = b.querySelector('input[name=thumb]');
   bindForm(b, async v => {
     v.url = v.url.trim(); if (!/^https?:\/\//i.test(v.url)) v.url = 'https://' + v.url;
-    await net.saveWork({ ...v, id: w?.id });
+    const btn = b.querySelector('form.f button[type=submit]');
+    let thumb = null;
+    if (fileIn.files[0]) { btn.textContent = '그림 올리는 중…'; thumb = await net.uploadThumb(await toThumb(fileIn.files[0])); }
+    else if (!w || !w.thumb_url || w.url !== v.url) { btn.textContent = '썸네일 찍는 중… (몇 초)'; thumb = await autoThumb(v.url); }
+    const story = JSON.stringify(Object.fromEntries(STORY_Q.map(([k]) => [k, (v[k] || '').trim()]).filter(([, x]) => x)));
+    await net.saveWork({ id: w?.id, url: v.url, title: v.title, summary: v.summary, story, thumb_url: thumb });
     await reloadWorks();
-    showModal(`<h2>${w ? '고쳤어요' : '올렸어요!'}</h2><p>카페 노트북 하나에 내 작품이 켜졌어요. 누가 만들었는지는 마감 때까지 비밀이에요.</p>`);
+    showModal(`<h2>${w ? '고쳤어요' : '올렸어요!'}</h2><p>카페 노트북 하나에 내 작품이 켜졌어요. 누가 만들었는지는 마감 때까지 비밀이에요.</p>${thumb ? '' : '<p class="note">썸네일을 못 찍었어요. "고치기"에서 화면 캡처를 넣을 수 있어요.</p>'}`);
   });
 }
 
-// ── 목록으로 보기 (바쁜 사람·투표만 할 사람용)
+// ── 목록: 썸네일 카드 격자 (무작위 순서) → 누르면 작품 창
 function openList() {
-  const b = showModal(`<h2>작품 목록 <span class="note">${S.works.length}개</span></h2>
-    ${S.works.length ? `<div class="list">${S.works.map((w, i) => `<div class="item" data-i="${i}">
-      <div class="thumb">${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="">` : esc(w.title)}</div>
+  const ws = S.order.map(byId).filter(Boolean);
+  const b = showModal(`<h2>작품 목록 <span class="note">${ws.length}개 · 순서는 들어올 때마다 섞여요</span></h2>
+    ${ws.length ? `<div class="list">${ws.map(w => `<div class="item" data-id="${w.id}">
+      <div class="thumb">${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="" loading="lazy">` : esc(w.title)}</div>
       <b>${esc(w.title)}</b>${(S.me.hearts || []).includes(w.id) ? ' ❤️' : ''}${w.mine ? ' <span class="note">· 내 작품</span>' : ''}
       <div class="note">${esc(w.summary)}</div></div>`).join('')}</div>` : '<p class="note">아직 올라온 작품이 없어요. 첫 번째로 올려 보세요!</p>'}`, { wide: true });
-  b.querySelectorAll('.item').forEach(el => el.onclick = () => openWork(+el.dataset.i));
+  b.querySelectorAll('.item').forEach(el => el.onclick = () => openWork(+el.dataset.id));
 }
 
 // ── 내 캐릭터·별명 바꾸기
@@ -321,7 +412,7 @@ function entry() {
       { name: 'pin', label: '숫자 4자리 (다른 기기로 들어올 때 써요)', type: 'password', inputmode: 'numeric', required: true, max: 4 },
     ], '들어가기') + (net.ONLINE ? '' : '<p class="note small">연습 모드 — 서버에 아직 연결 안 됨. 이 기기에만 저장돼요.</p>'), { closable: false });
     bindForm(b, async v => {
-      const char = CHARS[Math.floor(Math.random() * CHARS.length)];   // 처음엔 무작위 (12/17)
+      const char = rnd(CHARS);   // 처음엔 무작위 (12/17)
       const me = await net.join(v.real, v.nick, v.pin, char);
       hideModal(); resolve(me);
     });
@@ -333,8 +424,8 @@ function entry() {
   if (!S.me) S.me = await entry();
   S.works = await net.listWorks();
   window.__game = new Phaser.Game({
-    type: Phaser.AUTO, parent: 'game', width: VIEW_W, height: VIEW_H, backgroundColor: '#120b07',
-    pixelArt: true, scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    type: Phaser.AUTO, parent: 'game', backgroundColor: '#120b07',
+    pixelArt: true, scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
     scene: Cafe,
   });
 })().catch(e => showModal(`<h2>잠깐 문제가 생겼어요</h2><p>${esc(e.message)}</p><button class="px" onclick="location.reload()">다시 시도</button>`, { closable: false }));
