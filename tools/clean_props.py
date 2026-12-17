@@ -9,12 +9,19 @@ from PIL import Image
 from scipy import ndimage
 
 sheet_p, ref_p, out = sys.argv[1:4]
+# 4번째 인자: "이름:폭,이름:폭,..." (덩어리 순서 = 위->아래, 왼->오). 없으면 소품1 기본값
 os.makedirs(out, exist_ok=True)
 
 # 덩어리 순서(위->아래, 왼->오) 이름과 게임 폭(px, 타일 32)
 SPEC = [("table4", 96), ("table2", 48), ("table_round", 48),
         ("laptop_front", 20), ("laptop_back", 20), ("lamp", 16), ("sofa", 80),
         ("chair", 24), ("plant", 28), ("bookshelf", 64), ("mug", 8)]
+if len(sys.argv) > 4:
+    SPEC = [(a, int(b)) for a, b in (t.split(":") for t in sys.argv[4].split(","))]
+# 해상도 배율 (12/17 사용자 "화질 고퀄로" → 2배: 타일 64)
+K = int(os.environ.get("ART_SCALE", "2"))
+COLORS = int(os.environ.get("ART_COLORS", "48"))
+SPEC = [(a, b * K) for a, b in SPEC]
 
 im = np.array(Image.open(sheet_p).convert("RGB")).astype(int)
 r, g, b = im[..., 0], im[..., 1], im[..., 2]
@@ -57,31 +64,33 @@ for (sl, lid), (name, gw) in zip(items, SPEC):
     a = np.array(small)
     alpha = a[..., 3] > 110
     rgb = Image.fromarray(a[..., :3])
-    q = rgb.quantize(colors=20, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).convert("RGB")
+    q = rgb.quantize(colors=COLORS, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).convert("RGB")
     qa = np.dstack([np.array(q), alpha * 255]).astype(np.uint8)
     p = Image.fromarray(qa, "RGBA")
     p.save(f"{out}/{name}.png")
     pieces[name] = p
     print(name, p.size)
 
+if len(sys.argv) > 4:
+    sys.exit(0)
 # 미리보기: 시안에서 바닥 조각을 깔고 소품 배치, 3배 확대
-W, H = 320, 180
+W, H = 320 * K, 180 * K
 floor_src = ref.crop((700, 860 - 60, 700 + 60, 860)).resize((60, 60))  # 쓰지 않음(색만)
 bg = Image.new("RGBA", (W, H), (74, 40, 24, 255))
 # 나무 바닥 줄무늬
 fa = np.array(bg)
 for y in range(H):
-    if y % 8 == 0:
+    if y % (8 * K) < K:
         fa[y, :, :3] = (58, 30, 18)
-for x in range(0, W, 24):
+for x in range(0, W, 48 * K):
     for y in range(H):
-        if (y // 8) % 2 == 0 and x % 48 == 0:
-            fa[y, x, :3] = (58, 30, 18)
+        if (y // (8 * K)) % 2 == 0:
+            fa[y, x:x + K, :3] = (58, 30, 18)
 bg = Image.fromarray(fa)
 
 def put(name, x, y):
     p = pieces[name]
-    bg.alpha_composite(p, (x, y))
+    bg.alpha_composite(p, (x * K, y * K))
 
 put("bookshelf", 8, 6); put("plant", 76, 14); put("sofa", 200, 8)
 put("table4", 110, 70)
@@ -91,4 +100,4 @@ put("lamp", 147, 56); put("mug", 192, 86)
 put("chair", 20, 80); put("table2", 44, 92); put("laptop_front", 58, 90)
 put("table_round", 250, 100); put("mug", 266, 104); put("lamp", 280, 92)
 put("chair", 230, 130); put("plant", 290, 140)
-bg.resize((W * 3, H * 3), Image.NEAREST).save(f"{out}/_미리보기.png")
+bg.resize((W * 3 // K, H * 3 // K), Image.NEAREST).save(f"{out}/_미리보기.png")

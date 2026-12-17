@@ -1,0 +1,18 @@
+html,body{margin:0;height:100%;background:#120b07;overflow:hidden;font-family:Pretendard,"맑은 고딕",sans-serif;color:#f6e6cf}
+#game{position:fixed;inset:0}
+#game canvas{image-rendering:pixelated}
+/* 픽셀 테두리 */
+.px{background:#3a2416;border:0;color:#f6e6cf;
+  box-shadow:0 -4px #1c0f08,0 4px #1c0f08,-4px 0 #1c0f08,4px 0 #1c0f08,inset 0 4px #6b4128,inset 0 -4px #26150c}
+button.px{font:700 16px Pretendard,sans-serif;padding:10px 16px;cursor:pointer}
+button.px:hover{background:#4c2f1c}
+#hud{position:fixed;right:20px;bottom:20px;display:flex;gap:16px}
+#tip{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 14px;font-size:15px;pointer-events:none}
+.hidden{display:none!important}
+#modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}
+#modal .card{position:relative;width:min(720px,92vw);max-height:86vh;overflow:auto;padding:24px}
+#modal .close{position:absolute;right:12px;top:10px;background:none;border:0;color:#f6e6cf;font-size:20px;cursor:pointer}
+#modal h2{margin:0 0 8px;font-size:22px}
+#modal .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-top:12px}
+#modal .item{background:#2a190f;padding:10px;cursor:pointer}
+#modal .thumb{aspect-ratio:16/10;background:#1d2a44;display:flex;align-items:center;justify-content:center;color:#8fb0e8;font-size:13px}
