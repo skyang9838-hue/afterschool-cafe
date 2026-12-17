@@ -33,7 +33,14 @@ const BOOKS = [
   { t: "한 번에 하나씩", l: ["\"게임 전체 만들어 줘\"보다 \"시작 화면부터\"가 잘 돼요.", "하나 만들면 직접 눌러 보고 다음으로 넘어가요.", "마음에 안 들면 무엇이 어떻게 다른지 구체적으로 말해요.", "큰 일은 /plan으로 계획부터 받아 보세요."] },
   { t: "파일 콕 집기와 바로 실행", l: ["@파일이름을 쓰면 그 파일을 콕 집어 대화에 넣어요.", "맨 앞에 !를 붙이면 명령을 바로 실행하고 결과를 대화에 넣어요.", "방향키 ↑로 아까 보낸 말을 다시 불러와요.", "아주 큰 파일은 일부만 들어갈 수 있어요."] },
   { t: "만든 걸 세상에 내보내기", l: ["\"GitHub에 올리고 GitHub Pages로 배포해 줘\"라고 해 보세요.", "처음 한 번은 GitHub 로그인과 연결이 필요해요.", "주소를 나눠 주기 전에 학생 개인정보가 없는지 봐요.", "비밀번호와 API 키는 공개 저장소에 절대 올리지 않아요."] },
+  { t: "알아 두면 좋은 단축키", l: ["Esc 한 번 — 클로드가 하던 일을 멈춰요. 방향이 틀렸을 때!", "Shift+Tab — 모드를 바꿔요 (계획 모드 등).", "↑ — 아까 보낸 말을 다시 불러와요.", "Alt+V — 복사한 화면 캡처를 붙여넣어요 (Windows)."] },
 ];   // 12/18 클로드 코드 공식 문서와 대조함 (8권 Pages는 이 프로젝트 실제 배포 흐름)
+// 책장마다 다른 3권 (12/18 사용자)
+const SHELVES = [
+  { name: '처음 잘 시작하기', books: [0, 1, 5] },
+  { name: '막혔을 때', books: [2, 3, 8] },
+  { name: '더 편하게 · 내보내기', books: [4, 6, 7] },
+];
 const STAFF_LINE = {
   before: '만든 웹앱 주소를 주시면 노트북 하나에 켜 드려요. 하트 투표는 열리면 누를 수 있어요.',
   open: '지금 투표 중이에요! 노트북을 둘러보고 마음에 드는 작품 2개에 하트를 눌러 주세요.',
@@ -168,7 +175,7 @@ class Cafe extends Phaser.Scene {
     this.sentAt = 0; this.lastSent = null;
     this.room = net.joinRoom({ ...S.me, x: this.pos.x, y: this.pos.y }, {
       onState: list => { for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
-      onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
+      onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); o.lap?.destroy(); this.others.delete(id); } },
       onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m; o.run = m.r; o.seat = m.s || null;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
       onJump: j => { const o = this.others.get(j.id); if (o && o.z <= 0) o.vz = JUMP_V; },
@@ -257,16 +264,24 @@ class Cafe extends Phaser.Scene {
     if (it.kind === 'work') openWork(it.w.id);
     else if (it.kind === 'seat') { this.sit(it.seat); if (it.w) openWork(it.w.id); }
     else if (it.kind === 'npc') { const n = it.n; this.bubble(n, n.lines[Math.min(n.t, 2)], 4000); n.t++; }
-    else if (it.kind === 'book') openBook(it.b);
+    else if (it.kind === 'book') openBook(it.b, 0);
     else if (it.kind === 'staff') openStaff();
   }
   sit(seat) {
     this.sitting = seat; this.z = 0; this.vz = 0;
     this.me.anims.stop(); this.me.setFrame(SIT);
+    this.myLap?.destroy(); this.myLap = null;
+    if (seat.slot && !seat.slot.work) this.myLap = this.openLap(seat.x, seat.slot.y, seat.slot.ty);   // 12/18: 앉으면 노트북이 펴짐
     this.sendMove(true);
+  }
+  openLap(x, y, ty) {
+    const lap = this.add.image(x, y, 'laptop_front').setOrigin(0.5, 1).setDepth(ty + 2).setScale(1, 0.1);
+    this.tweens.add({ targets: lap, scaleY: 1, duration: 280, ease: 'Back.out' });
+    return lap;
   }
   stand() {
     const s = this.sitting; this.sitting = null;
+    this.myLap?.destroy(); this.myLap = null;
     this.pos.x = s.sx; this.pos.y = s.sy;
     this.sendMove(true);
   }
@@ -286,7 +301,7 @@ class Cafe extends Phaser.Scene {
   sendMove(force) {
     const now = this.time.now, moving = this.me.anims.isPlaying, s = this.sitting;
     const m = { id: S.me.id, nick: S.me.nickname, char: this.myChar, x: Math.round(this.pos.x), y: Math.round(this.pos.y), d: this.dir, m: moving,
-      r: this.running ? 1 : 0, s: s ? [s.x, s.y, s.d] : 0 };
+      r: this.running ? 1 : 0, s: s ? [s.x, s.y, s.d, s.slot && !s.slot.work ? s.slot.y : 0, s.slot ? s.slot.ty : 0] : 0 };
     const L = this.lastSent;
     const changed = force || !L || L.m !== moving || (moving && now - this.sentAt > 250) || (!moving && (L.x !== m.x || L.y !== m.y));
     if (changed) { this.room.move(m); this.sentAt = now; this.lastSent = m; }
@@ -300,6 +315,11 @@ class Cafe extends Phaser.Scene {
       const vis = i < 20; o.spr.setVisible(vis); o.label.setVisible(vis); o.bub?.setVisible(vis);
       o.z = o.z || 0;
       if (o.z > 0 || o.vz) { o.vz -= GRAV * dt; o.z += o.vz * dt; if (o.z <= 0) { o.z = 0; o.vz = 0; o.jumps = 0; } }
+      const sk = o.seat ? o.seat.join() : '';
+      if (sk !== o.seatKey) {   // 남이 앉거나 일어남 → 그 사람 노트북도 펴고 접음
+        o.seatKey = sk; o.lap?.destroy(); o.lap = null;
+        if (o.seat?.[3]) o.lap = this.openLap(o.seat[0], o.seat[3], o.seat[4]);
+      }
       if (o.seat) {
         o.fx = o.seat[0]; o.fy = o.seat[1];
         o.spr.anims.stop(); o.spr.setFrame(SIT); o.spr.setPosition(o.fx, o.fy); o.spr.setDepth(o.seat[2]);
@@ -476,14 +496,14 @@ if (TOUCH) {
 document.getElementById('tip').onclick = () => window.__scene?.interact();
 
 // ── 책장: 클로드 코드 책 한 권 펼치기, ◀ ▶로 다른 권 (12/18)
-function openBook(i) {
-  if (!BOOKS.length) return;
-  i = ((i % BOOKS.length) + BOOKS.length) % BOOKS.length;
-  const bk = BOOKS[i];
-  const b = showModal(`<div class="book"><div class="book-n">📖 클로드 코드 책 ${i + 1}/${BOOKS.length}</div>
+function openBook(shelf, i) {
+  const sh = SHELVES[shelf % SHELVES.length], n = sh.books.length;
+  i = ((i % n) + n) % n;
+  const bk = BOOKS[sh.books[i]];
+  const b = showModal(`<div class="book"><div class="book-n">📚 책장 ${shelf % SHELVES.length + 1} · ${esc(sh.name)} · ${i + 1}/${n}</div>
     <h2>${esc(bk.t)}</h2><ul>${bk.l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
     <div class="row"><button class="px" data-d="-1">◀ 앞 권</button><button class="px" data-d="1">다음 권 ▶</button></div></div>`);
-  b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => openBook(i + +x.dataset.d));
+  b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => openBook(shelf, i + +x.dataset.d));
 }
 
 // ── 카운터 직원: 안내 + 작품 올리기 (12/18)
