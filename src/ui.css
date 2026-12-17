@@ -69,7 +69,7 @@ button.px.hot{background:#c9862f;color:#1c0f08;box-shadow:0 -4px #1c0f08,0 4px #
 #hud button.px.hot{animation:hot 1.6s ease-in-out infinite}
 button.px.hot:hover{background:#e09a3c}
 @keyframes hot{50%{transform:translateY(-3px)}}
-#minimap{position:fixed;right:16px;top:16px;width:180px;border:4px solid #1c0f08;image-rendering:pixelated;opacity:.92;pointer-events:none}
+#minimap{position:fixed;right:16px;top:16px;width:200px;border:4px solid #1c0f08;image-rendering:pixelated;pointer-events:none}
 #chat{position:fixed;left:16px;bottom:20px;width:min(360px,60vw);display:flex;flex-direction:column;gap:6px;pointer-events:none}
 #chat-log div{background:#1c0f08b0;padding:4px 8px;font-size:14px;line-height:1.4;transition:opacity 1s}
 #chat-log div.old{opacity:0}#chat-log b{color:#ffcf6b;margin-right:4px}#chat-log b.me{color:#7dff9a}
@@ -82,3 +82,51 @@ button.px.hot:hover{background:#e09a3c}
   #minimap{top:auto;bottom:180px;right:12px;width:120px}
   #chat{bottom:170px;left:12px;width:55vw}
 }
+/* 12/18 프로브: 입장 = 게임 타이틀 화면 */
+body.titling #hud,body.titling #minimap,body.titling #chat,body.titling #touch-btns,body.titling #stick{display:none!important}
+#title{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;box-sizing:border-box;
+  background:#120b07;overflow:auto}
+#title .t-card{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.t-logo{margin:0;font-size:clamp(40px,7vw,76px);font-weight:900;letter-spacing:-1px;color:#ffe3a8;
+  text-shadow:0 0 18px #ff9d3c,0 0 40px #ff7a1a99,0 4px 0 #3a1a08}
+.t-sub{margin:0;font-size:clamp(18px,2.4vw,24px);color:#f6e6cf}
+.t-pick{display:flex;align-items:center;gap:22px;margin-top:6px}
+.t-walker{--w:160px;width:var(--w);height:calc(var(--w) * 1.594);background:no-repeat 0 0;background-size:calc(var(--w) * 4) calc(var(--w) * 7.969);image-rendering:pixelated;animation:walk .7s steps(4) infinite;filter:drop-shadow(0 6px 0 #0006)}
+@keyframes walk{to{background-position:calc(var(--w) * -4) 0}}
+button.px.t-arrow{font-size:26px;padding:14px 18px}
+.t-form{display:flex;flex-direction:column;align-items:center;gap:10px}
+.t-form label{font-size:20px;font-weight:700;color:#ffcf6b}
+#t-nick{width:min(340px,80vw);font:700 26px Pretendard,sans-serif;text-align:center;background:#1d120b;color:#fff3dd;border:4px solid #e0a25e;padding:12px;outline:none}
+.t-err{color:#ff9b86;font-size:17px;min-height:1.2em}
+button.px.t-go{font-size:28px;padding:16px 44px;background:#c9862f;color:#1c0f08;
+  box-shadow:0 -5px #1c0f08,0 5px #1c0f08,-5px 0 #1c0f08,5px 0 #1c0f08,inset 0 5px #ffcf6b,inset 0 -5px #8a5520}
+button.px.t-go:hover{background:#e09a3c}
+.t-keys{display:flex;flex-wrap:wrap;justify-content:center;gap:14px 26px;max-width:960px}
+.t-keys>div{display:flex;align-items:center;gap:10px;font-size:19px;color:#f6e6cf}
+.kbd{display:inline-block;min-width:34px;padding:7px 12px;font:800 18px Pretendard,sans-serif;color:#2a1608;background:#f3e2c4;border-radius:6px;
+  box-shadow:0 4px 0 #8a6a45,0 6px 0 #1c0f08;text-align:center}
+/* 12/18 프로브: 게임 안 글자 한 단계씩 크게 */
+#modal .card{font-size:19px;line-height:1.55}
+#modal h2{font-size:27px}
+#modal h3{font-size:21px}
+.note{font-size:16px}.small{font-size:15px}
+button.px{font-size:19px;padding:12px 20px}
+#hud{gap:18px}
+#tip{font-size:19px;padding:10px 18px;bottom:28px}
+form.f label{font-size:17px}
+form.f input,form.f textarea{font-size:19px}
+form.f .err{font-size:16px}
+#peek{width:300px;bottom:90px}#peek b{font-size:19px}#peek span{font-size:15px}
+#chat-log div{font-size:16px}#chat-in{font-size:17px}
+.wstory h4{font-size:16px}
+@media (pointer:coarse){button.px{font-size:15px;padding:9px 12px}#tip{font-size:15px}}
+@media (max-width:600px),(max-height:640px){
+  #title{justify-content:flex-start;gap:18px;padding:28px 16px}
+  .t-logo{font-size:38px}.t-sub{font-size:17px}
+  .t-walker{--w:96px}.t-pick{gap:16px}button.px.t-arrow{font-size:20px;padding:10px 14px}
+  .t-form label{font-size:17px}#t-nick{font-size:22px;padding:9px}button.px.t-go{font-size:24px;padding:13px 34px}
+  .t-keys{gap:10px 16px}.t-keys>div{font-size:15px;gap:8px}.kbd{font-size:15px;padding:5px 9px;min-width:26px}
+}
+/* 넓은 화면은 화면 위 창·단추를 통째로 키움 (게임 그림은 카메라 확대로 커지는데 글자만 작아 보여서) */
+@media (min-width:1500px){#modal .card,#hud,#tip,#peek,#chat,#minimap,#title{zoom:1.2}}
+@media (min-width:2200px){#modal .card,#hud,#tip,#peek,#chat,#minimap,#title{zoom:1.5}}

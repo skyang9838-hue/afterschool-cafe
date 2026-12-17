@@ -367,15 +367,15 @@ class Cafe extends Phaser.Scene {
 const mm = document.getElementById('minimap'), mctx = mm.getContext('2d');
 function drawMinimap(sc) {
   const s = mm.width / W; mm.height = Math.round(MAP.H * s);
-  mctx.fillStyle = '#2a1a10'; mctx.fillRect(0, 0, mm.width, mm.height);
+  mctx.fillStyle = '#4a3020'; mctx.fillRect(0, 0, mm.width, mm.height);
   mctx.fillStyle = '#1c0f08'; mctx.fillRect(0, 0, mm.width, WALL_H * s);
-  mctx.fillStyle = '#8a5a34';
+  mctx.fillStyle = '#d89a5c';
   for (const [k, x, y, sc2] of MAP.props) {
     const sz = { table_long: [LONG_W, 90], table4: [192, 90], table2: [96, 80], table_round: [96, 70], sofa: [200, 60], counter: [260, 80] }[k];
     if (!sz) continue;
     if (k === 'counter') mctx.fillStyle = '#d9a35a';
     mctx.fillRect((x - sz[0] / 2) * s, (y - sz[1]) * s, sz[0] * s, sz[1] * s);
-    mctx.fillStyle = '#8a5a34';
+    mctx.fillStyle = '#d89a5c';
   }
   mctx.fillStyle = '#ffcf6b'; mctx.font = 'bold 9px Pretendard'; mctx.fillText('📮', MAP.staff.x * s - 6, MAP.staff.y * s - 4);
   const x = sc.sitting ? sc.sitting.x : sc.pos.x, y = sc.sitting ? sc.sitting.y : sc.pos.y;
@@ -585,19 +585,54 @@ function needName(why) {
 }
 
 
-// ── 입장 → 게임 시작 (12/18: 별명만 묻는다. 무작위 "손님 NN"이 채워져 있어 바로 '들어가기'만 눌러도 됨)
+// ── 입장 = 게임 타이틀 화면 (12/18 프로브: 시안 그림 배경 · 큰 간판 · 캐릭터 고르기 · 키보드 모양 조작법)
 function entry() {
   return new Promise(resolve => {
-    const b = showModal(`<h1 class="logo">방과후 작업실 카페</h1>
-      <p>선생님들이 만든 웹앱이 노트북마다 켜져 있어요. 걸어 다니며 구경하고, 마음에 드는 작품에 하트를 눌러 주세요.</p>` + form([
-      { name: 'nick', label: '별명 (머리 위에 보여요)', value: `손님 ${10 + Math.floor(Math.random() * 90)}`, required: true, max: 12 },
-    ], '들어가기') + `<p class="note small">방향키·WASD 걷기 · Shift 달리기 · 스페이스 점프 · E 보기·앉기·말 걸기 · Enter 채팅</p>`
-      + (net.ONLINE ? '' : '<p class="note small">연습 모드 — 서버에 아직 연결 안 됨. 이 기기에만 저장돼요.</p>'), { closable: false });
-    const inp = b.querySelector('input[name=nick]'); inp.select();
-    bindForm(b, async v => {
-      const me = await net.join(v.nick, rnd(CHARS));   // 캐릭터는 처음엔 무작위 (12/17)
-      hideModal(); resolve(me);
+    document.body.classList.add('titling');
+    let ci = Math.floor(Math.random() * CHARS.length);
+    const el = document.createElement('div');
+    el.id = 'title';
+    el.style.background = 'linear-gradient(#0b0610b8,#120b07e0), url(assets/title.webp) center/cover';   // 상대 주소 (Pages 하위 주소)
+    const keys = TOUCH
+      ? [['🕹️', '조이스틱 = 걷기 (끝까지 = 달리기)'], ['점프', '점프 단추'], ['👆', '안내 띠를 누르면 보기·앉기·말 걸기'], ['💬', '채팅']]
+      : [['W A S D', '걷기'], ['Shift', '달리기'], ['Space', '점프'], ['E', '보기 · 앉기 · 말 걸기'], ['Enter', '채팅']];
+    el.innerHTML = `<div class="t-card">
+      <h1 class="t-logo">방과후 작업실 카페</h1>
+      <p class="t-sub">선생님들이 만든 웹앱 구경하고, 마음에 드는 작품에 ❤️</p>
+      <div class="t-pick">
+        <button class="px t-arrow" data-d="-1" aria-label="이전 캐릭터">◀</button>
+        <div class="t-walker"></div>
+        <button class="px t-arrow" data-d="1" aria-label="다음 캐릭터">▶</button>
+      </div>
+      <form class="t-form">
+        <label for="t-nick">내 별명</label>
+        <input id="t-nick" maxlength="12" required autocomplete="off">
+        <div class="t-err"></div>
+        <button class="px t-go" type="submit">입장하기 ▶</button>
+      </form>
+      ${net.ONLINE ? '' : '<p class="note">연습 모드 — 서버에 연결 안 됨. 이 기기에만 저장돼요.</p>'}
+    </div>
+    <div class="t-keys">${keys.map(([k, d]) => `<div><span class="kbd">${esc(k)}</span><span>${esc(d)}</span></div>`).join('')}</div>`;
+    document.body.append(el);
+    const walker = el.querySelector('.t-walker'), nick = el.querySelector('#t-nick');
+    const show = () => walker.style.backgroundImage = `url(assets/chars/${CHARS[ci]}.png)`;
+    show();
+    el.querySelectorAll('.t-arrow').forEach(b => b.onclick = () => { ci = (ci + +b.dataset.d + CHARS.length) % CHARS.length; show(); });
+    nick.value = `손님 ${10 + Math.floor(Math.random() * 90)}`;
+    if (!TOUCH) { nick.focus(); nick.select(); }   // 폰은 자판이 바로 올라와 화면을 가려서 안 함
+    nick.addEventListener('keydown', e => {   // 별명 칸에서 ←→는 글자 이동이라 캐릭터는 단추로만
+      e.stopPropagation();
     });
+    el.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const go = el.querySelector('.t-go'), err = el.querySelector('.t-err');
+      if (!nick.value.trim()) { err.textContent = '별명을 넣어 주세요'; return; }
+      go.disabled = true; go.textContent = '들어가는 중…';
+      try {
+        const me = await net.join(nick.value.trim(), CHARS[ci]);
+        el.remove(); document.body.classList.remove('titling'); resolve(me);
+      } catch (x) { err.textContent = x.message; go.disabled = false; go.textContent = '입장하기 ▶'; }
+    };
   });
 }
 
