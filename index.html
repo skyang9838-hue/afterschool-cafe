@@ -12,9 +12,11 @@
 <div id="hud">
   <button id="btn-me" class="px">나</button>
   <button id="btn-list" class="px">목록으로 보기</button>
-  <button id="btn-upload" class="px">내 작품 올리기</button>
+  <button id="btn-upload" class="px hot">📮 내 작품 올리기</button>
 </div>
-<div id="emoji"></div>
+<canvas id="minimap" width="180" height="120"></canvas>
+<div id="chat"><div id="chat-log"></div><input id="chat-in" maxlength="60" placeholder="Enter로 말하기 (60자)" autocomplete="off"></div>
+<div id="touch-btns" class="hidden"><button id="btn-chat" class="px">💬</button><button id="btn-jump" class="px">점프</button></div>
 <div id="stick" class="hidden"><div class="knob"></div></div>
 <div id="peek" class="px hidden"></div>
 <div id="tip" class="px hidden"></div>

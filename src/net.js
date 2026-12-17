@@ -51,19 +51,21 @@ export const deleteWork = id => ONLINE ? rpc('delete_work', { p_id: id }) : fake
 export const toggleHeart = id => ONLINE ? rpc('toggle_heart', { p_work: id }) : fake.toggleHeart(id);
 
 // ── 같이 보이기 (Realtime). 위치는 DB에 안 남김: Presence(누가 있나) + Broadcast(움직임·이모티콘)
-// h = { onState(list), onMove(msg), onEmoji(msg), onLeave(id) }
+// h = { onState(list), onMove(msg), onJump(msg), onChat(msg), onLeave(id) }. 채팅은 저장 안 함 (12/18)
 export function joinRoom(me, h) {
-  if (!ONLINE) return { move() {}, emoji() {}, retrack() {}, leave() {} };
+  if (!ONLINE) return { move() {}, jump() {}, chat() {}, retrack() {}, leave() {} };
   const ch = sb.channel('cafe', { config: { presence: { key: me.id }, broadcast: { self: false } } });
   ch.on('presence', { event: 'sync' }, () => h.onState(Object.values(ch.presenceState()).map(a => a[0])))
     .on('presence', { event: 'leave' }, ({ key }) => h.onLeave(key))
     .on('presence', { event: 'join' }, ({ key }) => { if (key !== me.id) h.onJoin?.(key); })
     .on('broadcast', { event: 'mv' }, ({ payload }) => h.onMove(payload))
-    .on('broadcast', { event: 'em' }, ({ payload }) => h.onEmoji(payload))
+    .on('broadcast', { event: 'jp' }, ({ payload }) => h.onJump(payload))
+    .on('broadcast', { event: 'ch' }, ({ payload }) => h.onChat(payload))
     .subscribe(st => { if (st === 'SUBSCRIBED') ch.track({ id: me.id, nick: me.nickname, char: me.char, x: me.x, y: me.y }); });
   return {
     move: m => ch.send({ type: 'broadcast', event: 'mv', payload: m }),
-    emoji: e => ch.send({ type: 'broadcast', event: 'em', payload: e }),
+    jump: j => ch.send({ type: 'broadcast', event: 'jp', payload: j }),
+    chat: c => ch.send({ type: 'broadcast', event: 'ch', payload: { ...c, t: String(c.t).slice(0, 60) } }),
     retrack: p => ch.track(p),   // 별명·캐릭터 바뀌었을 때
     leave: () => sb.removeChannel(ch),
   };

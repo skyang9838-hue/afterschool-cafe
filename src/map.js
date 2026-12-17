@@ -1,71 +1,93 @@
-// 큰 맵 (12/17 프로브: 화면보다 큰 맵 + 화면이 따라감, 구역 = 카운터·케이크 / 큰 작업 테이블 / 소파 구석)
-// 좌표는 발 위치(아래 가운데). 자리(slot) 하나 = 작품 하나. 작품이 올라온 만큼만 노트북이 놓인다 (12/17 프로브).
-// 자리 순서 = 가운데 테이블부터. 1순위 22자리(의자에 손님이 앉아 화면을 돌려 보여 줌) → 넘치면 테이블 앞쪽 18자리.
-export const W = 1920, H = 1240;
+// 맵 (12/18 딥프로브: 큰 테이블 2개부터, 작품이 차면 같은 테이블이 하나씩 늘어남)
+// 좌표는 발 위치(아래 가운데). 자리(slot) 하나 = 작품 하나. 작품이 올라온 만큼만 노트북이 놓인다.
+// 큰 테이블 하나 = 12자리(뒤쪽 의자 6 + 앞쪽 6). 첫 테이블 왼쪽 3칸은 NPC들이 모여 작업 → 작품은 그 옆부터.
 export const WALL_H = 230;
+export const W = 1640;
+export const TX = 880;                 // 큰 테이블 가운데 x
+const TY0 = 520, TGAP = 250;           // 첫 테이블 y, 테이블 사이
+const COLS = [-240, -144, -48, 48, 144, 240];   // 자리 6칸 (테이블 가운데 기준)
+export const LONG_W = 576;             // 긴 테이블 폭 (4인 테이블 3개 길이)
 
 // 그림별 부딪히는 바닥 높이(px). 폭은 그림 폭
-const FOOT = { table4: 90, table2: 80, table_round: 70, sofa: 60, counter: 80, cake: 70, bookshelf: 60, plant: 24, chair: 20 };
+const FOOT = { table_long: 90, table4: 90, table2: 80, table_round: 70, sofa: 60, counter: 80, cake: 70, bookshelf: 60, plant: 24, chair: 20 };
 
-export function buildMap() {
+export const NPC_COLS = 3;             // 첫 테이블 NPC 칸 수
+export function tablesFor(nWorks) {    // 작품 수 → 필요한 큰 테이블 수 (최소 2)
+  let t = 1, cap = (6 - NPC_COLS) * 2;
+  while (cap < nWorks) { t++; cap += 12; }
+  return Math.max(2, t);
+}
+
+export function buildMap(nTables = 2, hasLong = false) {
+  const H = Math.max(1100, TY0 + (nTables - 1) * TGAP + 300);
   const props = [];      // [그림, x, y, 배율?, 깊이?]
-  const main = [], extra = [];   // 자리 { x, y(노트북 발), ty(테이블 y), seat?(앉는 자리) }
-  const lamps = [];      // [x, y, ty]
-  const glows = [];
+  const main = [], front = [];   // 작품 자리 { x, y(노트북 발), ty, seat? }
+  const seats = [];      // 앉을 수 있는 곳 { x, y(앉은 발), d(깊이), sx, sy(서는 곳), slot? }
+  const npcs = [];       // { x, y, d, ty }
+  const lamps = [], glows = [];
   const P = (k, x, y, s, d) => props.push([k, x, y, s, d]);
 
-  // ── 중앙: 큰 작업 테이블 3×3 (테이블마다 노트북 4 = 36)
-  const cols = [800, 1130, 1460], rows = [560, 820, 1080];
-  rows.forEach((ty, r) => {
-    cols.forEach((tx, c) => {
-      P('rug_rect', tx, ty + 24, 1.5, 1);
-      P('table4', tx, ty);
-      for (const dx of [-50, 50]) {
-        P('chair', tx + dx, ty - 70, 0, ty - 70);
-        main.push({ x: tx + dx, y: ty - 78, ty, seat: { x: tx + dx, y: ty - 62 } });
-        extra.push({ x: tx + dx, y: ty - 40, ty });
-      }
-      if ((r + c) % 2 === 0) { lamps.push([tx, ty - 86, ty]); glows.push([tx, ty - 110]); }
-      else P('mug', tx + 4, ty - 44, 0, ty + 4);
+  // ── 가운데: 큰 테이블 nTables개
+  for (let t = 0; t < nTables; t++) {
+    const ty = TY0 + t * TGAP;
+    for (const dx of [-192, 0, 192]) P('rug_rect', TX + dx, ty + 24, 1.5, 1);
+    if (hasLong) P('table_long', TX, ty);
+    else for (const dx of [-192, 0, 192]) P('table4', TX + dx, ty);
+    COLS.forEach((dx, c) => {
+      const x = TX + dx;
+      P('chair', x, ty - 70, 0, ty - 70);
+      if (t === 0 && c < NPC_COLS) { npcs.push({ x, y: ty - 62, d: ty - 1, ty }); return; }
+      const slot = { x, y: ty - 78, ty, seat: { x, y: ty - 62 } };
+      main.push(slot);
+      front.push({ x, y: ty - 40, ty });
+      seats.push({ x, y: ty - 62, d: ty - 1, sx: x, sy: ty - 104, slot });
     });
-  });
+    lamps.push([TX - 192, ty - 86, ty], [TX + 192, ty - 86, ty]);
+    glows.push([TX - 192, ty - 110], [TX + 192, ty - 110]);
+  }
 
-  // ── 왼쪽 위: 소파 구석 (둥근 테이블 2개 = 2)
+  // ── 왼쪽 위: 소파 구석
   P('rug_round', 300, 520, 1.5, 1);
   P('sofa', 300, 420); P('bookshelf', 100, 330); P('bookshelf', 500, 330); P('plant', 30, 360);
-  for (const [tx, ty] of [[210, 600], [390, 600]]) {
+  for (const dx of [-45, 45]) seats.push({ x: 300 + dx, y: 410, d: 421, sx: 300 + dx, sy: 470 });
+  for (const [tx, ty] of [[210, 620], [390, 620]]) {
     P('table_round', tx, ty);
-    main.push({ x: tx, y: ty - 44, ty });
     lamps.push([tx + 30, ty - 52, ty]); glows.push([tx + 30, ty - 80]);
   }
   P('rug_round', 300, 860, 1.5, 1); P('sofa', 300, 820); P('plant', 520, 800);
+  for (const dx of [-45, 45]) seats.push({ x: 300 + dx, y: 810, d: 821, sx: 300 + dx, sy: 870 });
 
-  // ── 왼쪽 아래: 2인 테이블 2개 (= 2)
-  for (const [tx, ty] of [[200, 1100], [420, 1100]]) {
+  // ── 왼쪽 아래: 2인 테이블 2개 (의자에 앉을 수 있음)
+  for (const [tx, ty] of [[200, 1040], [420, 1040]]) {
     P('table2', tx, ty); P('chair', tx - 70, ty, 0, ty);
-    main.push({ x: tx, y: ty - 50, ty });
+    seats.push({ x: tx - 70, y: ty + 8, d: ty + 1, sx: tx - 70, sy: ty + 50 });
   }
 
-  // ── 오른쪽 위: 카운터·케이크 (직원은 카운터 뒤)
-  P('counter', 1620, 340); P('cake', 1820, 340); P('plant', 1430, 360); P('plant', 1900, 380);
-  P('bookshelf', 1830, 640); P('plant', 1890, 900);
-  glows.push([1620, 260]);
+  // ── 오른쪽 위: 카운터·케이크 (직원은 카운터 뒤, 여기서 작품 올리기)
+  const counter = { x: 1400, y: 340 };
+  P('counter', counter.x, counter.y); P('cake', 1580, 340); P('plant', 1620, 380);
+  P('bookshelf', 1560, 640); P('plant', 1610, 900);
+  glows.push([counter.x, 260]);
 
   // ── 가장자리 화분
-  for (const [x, y] of [[30, 1235], [640, 1235], [1300, 1235], [1890, 1235], [700, 370]]) P('plant', x, y);
+  for (const [x, y] of [[30, H - 5], [640, H - 5], [1180, H - 5], [1610, H - 5]]) P('plant', x, y);
 
-  // 부딪히는 곳
-  const block = [[0, 0, W, WALL_H]];
-  const d = a => Math.hypot(a.x - 1130, a.ty - 820);
-  const slots = [...main.sort((a, b) => d(a) - d(b)), ...extra.sort((a, b) => d(a) - d(b))];
-  return { props, slots, lamps, glows, block, FOOT };
+  const staff = { x: counter.x - 165, y: counter.y + 24 };   // 카운터 왼쪽 앞에 선 직원 (뒤에 두면 카운터에 가려짐)
+  const block = [[0, 0, W, WALL_H], [staff.x - 22, staff.y - 16, 44, 16]];
+  // 작품 순서: NPC 바로 옆부터. 테이블마다 앞쪽(지나가며 보기 쉬움) → 뒤쪽 의자 자리(앉으면 열림) → 다음 테이블
+  const slots = [];
+  for (let t = 0; t < nTables; t++) {
+    const ty = TY0 + t * TGAP;
+    slots.push(...front.filter(s => s.ty === ty), ...main.filter(s => s.ty === ty));
+  }
+  return { W, H, props, slots, seats, npcs, counter, staff, lamps, glows, block, FOOT, tables: nTables };
 }
 
 export function footBlocks(scene, props) {
   const out = [];
   for (const [k, x, y, s] of props) {
-    const fh = FOOT[k]; if (!fh) continue;
-    const w = scene.textures.get(k).getSourceImage().width * (s || 1);
+    const fh = FOOT[k]; if (!fh || !scene.textures.exists(k)) continue;
+    const w = k === 'table_long' ? LONG_W : scene.textures.get(k).getSourceImage().width * (s || 1);
     out.push([x - w / 2, y - fh, w, fh]);
   }
   return out;

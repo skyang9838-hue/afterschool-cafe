@@ -39,8 +39,6 @@ details{margin:8px 0}summary{cursor:pointer;color:#e8d3b6}.story{white-space:pre
 .chars{display:grid;grid-template-columns:repeat(auto-fill,64px);gap:8px;margin-top:8px}
 .ch{width:64px;height:102px;border:3px solid transparent;background:#2a190f no-repeat 0 0;background-size:256px 510px;image-rendering:pixelated;cursor:pointer;padding:0}
 .ch.on{border-color:#e0a25e}
-#emoji{position:fixed;left:50%;top:16px;transform:translateX(-50%);display:flex;gap:10px}
-#emoji button.px{font-size:20px;padding:6px 10px}
 /* 작품 창: 작품 화면 + 옆에 만든 이야기 (폰은 아래로) */
 #modal .card.wide{width:min(1200px,95vw)}
 .wtop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-right:28px}
@@ -63,7 +61,24 @@ img.thumbnow{width:192px;aspect-ratio:16/10;object-fit:cover;border:3px solid #6
 #peek b{font-size:16px}#peek span{font-size:13px;color:#c9a882}
 @media (pointer:coarse){
   #hud{top:12px;right:12px;bottom:auto;gap:10px}#hud button.px{font-size:13px;padding:8px 10px}
-  #emoji{left:auto;right:16px;top:auto;bottom:40px;transform:none;gap:8px}#emoji button.px{font-size:18px;padding:5px 8px}
   #tip{bottom:auto;top:66px;font-size:13px}
   #peek{width:150px;bottom:auto;top:104px;padding:7px}#peek b{font-size:14px}#peek span{display:none}
+}
+/* 12/18: 올리기 단추 눈에 띄게 · 미니맵 · 채팅 · 폰 점프/채팅 단추 */
+button.px.hot{background:#c9862f;color:#1c0f08;box-shadow:0 -4px #1c0f08,0 4px #1c0f08,-4px 0 #1c0f08,4px 0 #1c0f08,inset 0 4px #ffcf6b,inset 0 -4px #8a5520}
+#hud button.px.hot{animation:hot 1.6s ease-in-out infinite}
+button.px.hot:hover{background:#e09a3c}
+@keyframes hot{50%{transform:translateY(-3px)}}
+#minimap{position:fixed;right:16px;top:16px;width:180px;border:4px solid #1c0f08;image-rendering:pixelated;opacity:.92;pointer-events:none}
+#chat{position:fixed;left:16px;bottom:20px;width:min(360px,60vw);display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#chat-log div{background:#1c0f08b0;padding:4px 8px;font-size:14px;line-height:1.4;transition:opacity 1s}
+#chat-log div.old{opacity:0}#chat-log b{color:#ffcf6b;margin-right:4px}#chat-log b.me{color:#7dff9a}
+#chat-in{display:none;font:15px Pretendard,sans-serif;background:#1d120b;color:#f6e6cf;border:3px solid #e0a25e;padding:8px 10px;outline:none;pointer-events:auto}
+#chat.on #chat-in{display:block}#chat.on #chat-log div.old{opacity:1}
+#tip{pointer-events:auto;cursor:pointer}
+#touch-btns{position:fixed;right:20px;bottom:28px;display:flex;gap:12px;align-items:center}
+#btn-jump{width:84px;height:84px;border-radius:50%;font-size:17px}
+@media (pointer:coarse){
+  #minimap{top:auto;bottom:180px;right:12px;width:120px}
+  #chat{bottom:170px;left:12px;width:55vw}
 }

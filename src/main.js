@@ -1,18 +1,32 @@
-// 방과후 작업실 카페 — 큰 맵·걷기·노트북=작품·목록·하트·같이 보이기
+// 방과후 작업실 카페 — 큰 테이블·걷기/달리기/점프·앉기·말 걸기·채팅·미니맵·노트북=작품·하트·같이 보이기
 import Phaser from 'phaser';
-import { W, H, WALL_H, buildMap, footBlocks } from './map.js';
+import { W, WALL_H, LONG_W, TX, buildMap, footBlocks, tablesFor } from './map.js';
 import * as net from './net.js';
 import { esc, showModal, hideModal, modalOpen, form, bindForm } from './ui.js';
 
-const ZOOM = 1.5;                   // 예전 화면(1280×800 맞춤)보다 1.5배 크게 (12/17 사용자)
-const SPEED = 220;                  // 걷기 px/초
-const NEAR = 80;                    // 노트북 보는 자리에서 이만큼 안이면 안내
+const ZOOM = 1.25;                  // 12/18 사용자: 1.5배는 너무 큼 → 예전(1배)과의 중간
+const SPEED = 220, RUN = 1.7;       // 걷기 px/초, 달리기 배수 (Shift · 폰은 조이스틱 끝까지)
+const JUMP_V = 430, GRAV = 1500;    // 점프 (스페이스, 공중에서 한 번 더 = 더블 점프)
+const SIT = 16;                     // 캐릭터 시트에서 앉은 그림 칸
 const CHARS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '18'];  // 손님 캐릭터 (16·17 = 카운터 직원)
 const STAFF = '16';
+const NPC_CHARS = ['05', '11', '13'];
+// NPC·직원 대사 (12/18 초안 — 사용자 확인 전)
+const NPC_LINES = [
+  ['버튼 하나 옮기는 데 벌써 세 시간째예요…', "AI한테 '아까 그거 말고'만 열 번 했어요.", '내일 수업에 쓰려면 오늘 밤엔 끝내야 해요!'],
+  ["애들이 눌러 보더니 '선생님 이거 게임이에요?' 하더라고요.", '배포 버튼 누를 때가 제일 떨려요.', '막히면 화면 캡처해서 보여 주는 게 최고예요.'],
+  ['저는 우리 반 급식 알려 주는 앱 만드는 중이에요.', '커피 세 잔째… 그래도 돌아가니까 기분 좋네요.', '구경하다 마음에 드는 작품엔 하트 꼭 눌러 주세요!'],
+];
+const STAFF_LINE = {
+  before: '만든 웹앱 주소를 주시면 노트북 하나에 켜 드려요. 하트 투표는 열리면 누를 수 있어요.',
+  open: '지금 투표 중이에요! 노트북을 둘러보고 마음에 드는 작품 2개에 하트를 눌러 주세요.',
+  closed: '투표가 끝났어요. 와 주셔서 고마워요!',
+};
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const FACE = { down: 1, left: 5, right: 9, up: 13 };
 
-const MAP = buildMap();
+let MAP = buildMap(2);
 // 상태. order = 이번 접속에서 정한 작품 순서(무작위, 사람마다·접속마다 다름). order[k]번째 작품이 자리 k에 앉음
 const S = { me: null, works: [], order: [] };
 const byId = id => S.works.find(w => w.id === id) || null;
@@ -21,29 +35,40 @@ function syncOrder() {   // 있던 작품은 자리 유지, 사라진 건 빼고
   S.order = S.order.filter(id => ids.has(id));
   S.order.push(...shuffle(S.works.map(w => w.id).filter(id => !S.order.includes(id))));
 }
-const EMOJI = ['❤️', '😭', '😮', '👍'];
-function sendEmoji(e) {
-  const sc = window.__scene; if (!sc) return;
-  sc.myBubble = sc.myBubble || { spr: sc.me, label: sc.name };
-  sc.bubble(sc.myBubble, e);
-  sc.room.emoji({ id: S.me.id, e });
-}
 function parseStory(s) {
   if (!s) return {};
   try { const o = JSON.parse(s); if (o && typeof o === 'object') return o; } catch {}
   return { why: s };   // 예전 글 한 칸
 }
 
+// ── 키보드: 키 위치(e.code)로 읽는다 → 한글 입력 상태·대문자에서도 됨 (12/18 E가 안 먹던 원인)
+const down = new Set();
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+addEventListener('keydown', e => {
+  if (typing()) return;
+  down.add(e.code);
+  const sc = window.__scene; if (!sc || modalOpen()) return;
+  if (e.repeat) return;
+  if (e.code === 'KeyE') sc.interact();
+  else if (e.code === 'Space') { e.preventDefault(); sc.jump(); }
+  else if (e.code === 'Enter') { e.preventDefault(); openChat(); }
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => down.clear());
+const key = (...c) => c.some(k => down.has(k));
+
 class Cafe extends Phaser.Scene {
   preload() {
     this.load.setCORS('anonymous');
-    const names = ['table4', 'table2', 'table_round', 'laptop_front', 'lamp', 'sofa', 'chair',
+    const names = ['table4', 'table2', 'table_round', 'table_long', 'laptop_front', 'lamp', 'sofa', 'chair',
       'plant', 'bookshelf', 'mug', 'floor', 'wall_window', 'wall_plain', 'pendant', 'counter', 'cake', 'rug_rect', 'rug_round'];
     names.forEach(n => this.load.image(n, `assets/${n}.png`));
     [...CHARS, STAFF].forEach(c => this.load.spritesheet('c' + c, `assets/chars/${c}.png`, { frameWidth: 64, frameHeight: 102 }));
   }
 
   create() {
+    MAP = buildMap(tablesFor(S.works.length), this.textures.exists('table_long'));
+    const { H } = MAP;
     this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
     for (let x = 0, i = 0; x < W; i++) {
       const k = i % 3 === 2 ? 'wall_plain' : 'wall_window';
@@ -54,7 +79,8 @@ class Cafe extends Phaser.Scene {
     for (let x = 160; x < W; x += 320) { this.add.image(x, 0, 'pendant').setOrigin(0.5, 0).setDepth(2000); MAP.glows.push([x, 90]); }
     for (const [k, x, y, s, d] of MAP.props) {
       const img = this.add.image(x, y, k).setOrigin(0.5, 1);
-      if (s) img.setScale(s);
+      if (k === 'table_long') img.setDisplaySize(LONG_W, img.height * LONG_W / img.width);
+      else if (s) img.setScale(s);
       img.setDepth(d ?? y);
     }
     for (const [x, y, ty] of MAP.lamps) this.add.image(x, y, 'lamp').setOrigin(0.5, 1).setDepth(ty + 3);
@@ -63,26 +89,45 @@ class Cafe extends Phaser.Scene {
     this.add.rectangle(0, 0, W, H, 0x0a0614, 0.28).setOrigin(0).setDepth(5000);
     for (const [x, y] of MAP.glows)
       this.add.image(x, y, 'glow').setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5).setDepth(5001).setScale(1.5);
-    this.add.sprite(1580, 290, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(339);   // 카운터 직원
 
-    for (const c of CHARS) ['down', 'left', 'right', 'up'].forEach((d, r) =>
-      this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 }));
+    for (const c of [...CHARS, STAFF]) ['down', 'left', 'right', 'up'].forEach((d, r) => {
+      if (!this.anims.exists(`${c}-${d}`))
+        this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 });
+    });
+    const label = (t, color = '#fff3dd') => this.add.text(0, 0, t, { fontFamily: 'Pretendard', fontSize: '17px', fontStyle: '700', color, stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
+
+    // 카운터 직원 + 머리 위 "작품 올리기" 표시 (12/18: 여기서 올림)
+    const st = MAP.staff;
+    this.staff = { spr: this.add.sprite(st.x, st.y, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(st.y), offY: 130 };
+    this.upSign = this.add.text(st.x, st.y - 106, '📮 작품 올리기', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#1c0f08',
+      backgroundColor: '#ffcf6b', padding: { x: 8, y: 5 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7001);
+    this.tweens.add({ targets: this.upSign, y: '-=8', yoyo: true, repeat: -1, duration: 600, ease: 'Sine.inOut' });
+
+    // NPC: 첫 테이블 왼쪽에 모여 작업 (노트북 화면 빛, 살짝 들썩)
+    this.npcs = MAP.npcs.map((n, i) => {
+      const spr = this.add.sprite(n.x, n.y, 'c' + NPC_CHARS[i % NPC_CHARS.length], SIT).setOrigin(0.5, 1).setDepth(n.d);
+      this.add.image(n.x, n.ty - 78, 'laptop_front').setOrigin(0.5, 1).setDepth(n.ty + 2);
+      this.add.image(n.x, n.ty - 106, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002);
+      this.tweens.add({ targets: spr, y: n.y - 2, yoyo: true, repeat: -1, duration: 260 + i * 70, delay: i * 150, hold: 120 });
+      return { spr, i, line: -1, offY: 100, x: n.x, y: n.y };
+    });
+
     this.myChar = CHARS.includes(S.me.char) ? S.me.char : CHARS[0];
-    this.me = this.add.sprite(1130, 1200, 'c' + this.myChar, 1).setOrigin(0.5, 1);
+    this.pos = { x: TX, y: MAP.H - 90 }; this.z = 0; this.vz = 0; this.jumps = 0; this.sitting = null;
+    this.shadow = this.add.ellipse(0, 0, 40, 12, 0x000000, 0.35).setDepth(2).setVisible(false);
+    this.me = this.add.sprite(this.pos.x, this.pos.y, 'c' + this.myChar, 1).setOrigin(0.5, 1);
     this.dir = 'up';
-    this.name = this.add.text(0, 0, S.me.nickname, { fontFamily: 'Pretendard', fontSize: '18px', fontStyle: '700', color: '#fff3dd', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
+    this.name = label(S.me.nickname);
+    this.mine = { spr: this.me, offY: 100 };
 
-    // 화면: 창 크기 그대로 꽉 채우고(검은 여백 없음) 1.5배로 당겨서 따라감
+    // 화면: 창 크기 그대로 꽉 채우고 1.25배로 당겨서 따라감
     const cam = this.cameras.main;
     cam.setBounds(0, 0, W, H).startFollow(this.me, true, 0.15, 0.15);
     const fit = () => { const { width, height } = this.scale; cam.setZoom(Math.max(1, ZOOM * Math.min(width / 1280, height / 800))); };
     fit(); this.scale.on('resize', fit);
 
-    this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,E,SPACE');
-    this.input.keyboard.on('keydown', e => { if ((e.key === 'e' || e.key === ' ') && this.near != null && !modalOpen()) openWork(this.slotWork(this.near)?.id); });
-
     this.seatLayer = [];   // 자리마다 놓은 것들 (다시 그릴 때 지움)
-    this.thumbKeys = new Map();
+    this.thumbKeys = this.thumbKeys || new Map();
     this.makeCard();
     this.refreshLaptops();
     window.__scene = this;
@@ -90,18 +135,20 @@ class Cafe extends Phaser.Scene {
     // 같이 보이기
     this.others = new Map();
     this.joinNet();
-    addEventListener('beforeunload', () => this.room.leave());
-    this.input.keyboard.on('keydown', e => { const i = '1234'.indexOf(e.key); if (i >= 0 && !modalOpen()) sendEmoji(EMOJI[i]); });
+    if (!this.unloadHooked) { this.unloadHooked = true; addEventListener('beforeunload', () => window.__scene?.room?.leave()); }
+    this.events.once('shutdown', () => this.room?.leave());
+    this.mmAt = 0;
   }
 
   joinNet() {   // 처음 + 실명 넣다가 다른 기기의 나로 합쳐졌을 때 (id가 바뀜)
     this.sentAt = 0; this.lastSent = null;
-    this.room = net.joinRoom({ ...S.me, x: this.me.x, y: this.me.y }, {
+    this.room = net.joinRoom({ ...S.me, x: this.pos.x, y: this.pos.y }, {
       onState: list => { for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
       onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
-      onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m;
+      onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m; o.run = m.r; o.seat = m.s || null;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
-      onEmoji: e => { const o = this.others.get(e.id); if (o) this.bubble(o, e.e); },
+      onJump: j => { const o = this.others.get(j.id); if (o && (o.z <= 0 || (o.jumps || 0) < 2)) { o.vz = JUMP_V; o.jumps = (o.z > 0 ? (o.jumps || 1) : 0) + 1; } },
+      onChat: c => { const o = this.others.get(c.id); if (o) this.bubble(o, c.t); chatLog(c.nick, c.t); },
       onJoin: () => { this.lastSent = null; },
     });
   }
@@ -113,18 +160,17 @@ class Cafe extends Phaser.Scene {
     this.sign = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '15px', fontStyle: '700', color: '#fff3dd',
       backgroundColor: '#3a2416', padding: { x: 8, y: 4 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
   }
-  showCard(k) {
-    const w = k == null ? null : this.slotWork(k), card = document.getElementById('peek');
+  showCard(w, x, y) {
+    const card = document.getElementById('peek');
     if (!w) { this.sign.setVisible(false); card.classList.add('hidden'); return; }
-    const s = MAP.slots[k];
-    this.sign.setText(w.title.length > 20 ? w.title.slice(0, 19) + '…' : w.title)
-      .setPosition(s.x, s.seat ? s.seat.y - 104 : s.y - 48).setVisible(true);
+    this.sign.setText(w.title.length > 20 ? w.title.slice(0, 19) + '…' : w.title).setPosition(x, y).setVisible(true);
     card.innerHTML = `${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="">` : ''}<b>${esc(w.title)}</b>${w.summary ? `<span>${esc(w.summary)}</span>` : ''}`;
     card.classList.remove('hidden');
   }
 
-  // 작품 수만큼만 노트북. 빈 의자엔 장식 손님(커피)
+  // 작품 수만큼만 노트북 + 말 걸기·앉기 지점 목록
   refreshLaptops() {
+    if (tablesFor(S.works.length) !== MAP.tables) { this.scene.restart(); return; }   // 작품이 차서 테이블이 늘거나 줆
     this.seatLayer.forEach(o => o.destroy()); this.seatLayer = [];
     syncOrder();
     // 썸네일 불러오기 (처음 보는 것만)
@@ -138,76 +184,96 @@ class Cafe extends Phaser.Scene {
     if (need.length) { this.load.once('complete', () => this.refreshLaptops()); this.load.start(); }
 
     const add = o => { this.seatLayer.push(o); return o; };
-    this.laptops = [];
+    this.inter = [];   // E로 할 수 있는 것: { kind, x, y, r, ... }
     MAP.slots.forEach((s, k) => {
-      const w = this.slotWork(k);
-      if (w) {
-        if (s.seat) add(this.add.sprite(s.seat.x, s.seat.y, 'c' + rnd(CHARS), 16).setOrigin(0.5, 1).setDepth(s.ty - 1));  // 무작위 손님 (누가 만들었는지 숨김)
-        const lap = add(this.add.image(s.x, s.y, 'laptop_front').setOrigin(0.5, 1).setDepth(s.ty + 2).setInteractive({ useHandCursor: true }));
-        lap.on('pointerdown', () => openWork(w.id));
-        // 화면 빛 + 화면 속 썸네일
-        add(this.add.image(s.x, s.y - 28, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002));
-        const key = this.thumbKeys.get(w.thumb_url);
-        if (key && this.textures.exists(key)) add(this.add.image(s.x, s.y - 28.5, key).setDisplaySize(26, 15).setDepth(s.ty + 3));
-        lap.spot = { x: s.x, y: s.ty + 30 };
-        lap.k = k;
-        this.laptops.push(lap);
-      } else if (s.seat && k % 3 === 1) {
-        add(this.add.sprite(s.seat.x, s.seat.y, 'c' + rnd(CHARS), 16).setOrigin(0.5, 1).setDepth(s.ty - 1));   // 장식 손님
-        add(this.add.image(s.x, s.ty - 52, 'mug').setOrigin(0.5, 1).setDepth(s.ty + 4));
-      }
+      const w = this.slotWork(k); if (!w) return;
+      const lap = add(this.add.image(s.x, s.y, 'laptop_front').setOrigin(0.5, 1).setDepth(s.ty + 2).setInteractive({ useHandCursor: true }));
+      lap.on('pointerdown', () => openWork(w.id));
+      add(this.add.image(s.x, s.y - 28, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002));
+      const key = this.thumbKeys.get(w.thumb_url);
+      if (key && this.textures.exists(key)) add(this.add.image(s.x, s.y - 28.5, key).setDisplaySize(26, 15).setDepth(s.ty + 3));
+      if (!s.seat) this.inter.push({ kind: 'work', w, x: s.x, y: s.ty + 30, r: 70, sx: s.x, sy: s.y - 40 });
+      else s.work = w;
     });
+    MAP.slots.forEach((s, k) => { if (s.seat && !this.slotWork(k)) s.work = null; });
+    for (const seat of MAP.seats) {
+      const w = seat.slot?.work || null;
+      this.inter.push({ kind: 'seat', seat, w, x: seat.sx, y: seat.sy, r: 55, sx: seat.x, sy: seat.y - 104 });
+    }
+    // 소파·2인석 장식 손님 (빈자리 몇 개만)
+    MAP.seats.filter(s => !s.slot).forEach((s, i) => { if (i % 3 === 1) { s.deco = true; add(this.add.sprite(s.x, s.y, 'c' + rnd(CHARS), SIT).setOrigin(0.5, 1).setDepth(s.d)); } });
+    this.inter = this.inter.filter(it => !(it.kind === 'seat' && it.seat.deco));
+    this.npcs.forEach(n => this.inter.push({ kind: 'npc', n, x: n.x, y: n.y, r: 100 }));
+    this.inter.push({ kind: 'staff', x: MAP.staff.x, y: MAP.staff.y + 40, r: 100 });
     this.near = undefined; this.showCard(null);
   }
 
-  upsertOther(p) {
-    let o = this.others.get(p.id);
-    const ch = CHARS.includes(p.char) ? p.char : CHARS[0];
-    if (!o) {
-      const spr = this.add.sprite(p.x ?? 1130, p.y ?? 1200, 'c' + ch, 1).setOrigin(0.5, 1);
-      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
-      o = { spr, label, tx: spr.x, ty: spr.y, d: 'down', moving: false, char: ch };
-      this.others.set(p.id, o);
-    }
-    if (p.nick) o.label.setText(p.nick);
-    if (p.char && ch !== o.char) { o.char = ch; o.spr.setTexture('c' + ch, 1); }
-    return o;
+  // ── 할 일 (E · 폰은 안내 띠를 누름)
+  interact() {
+    const it = this.near; if (!it || modalOpen()) return;
+    if (it.kind === 'work') openWork(it.w.id);
+    else if (it.kind === 'seat') { this.sit(it.seat); if (it.w) openWork(it.w.id); }
+    else if (it.kind === 'npc') { const n = it.n; n.line = (n.line + 1) % NPC_LINES[n.i].length; this.bubble(n, NPC_LINES[n.i][n.line], 4000); }
+    else if (it.kind === 'staff') openStaff();
   }
-
-  bubble(o, e) {
-    o.bub?.destroy();
-    o.bub = this.add.text(0, 0, e, { fontSize: '34px' }).setOrigin(0.5, 1).setDepth(6001);
-    this.tweens.add({ targets: o.bub, alpha: { from: 1, to: 0 }, delay: 1800, duration: 500, onComplete: () => { o.bub?.destroy(); o.bub = null; } });
+  sit(seat) {
+    this.sitting = seat; this.z = 0; this.vz = 0;
+    this.me.anims.stop(); this.me.setFrame(SIT);
+    this.sendMove(true);
   }
+  stand() {
+    const s = this.sitting; this.sitting = null;
+    this.pos.x = s.sx; this.pos.y = s.sy;
+    this.sendMove(true);
+  }
+  jump() {
+    if (this.sitting) this.stand();
+    if (this.z > 0 && this.jumps >= 2) return;
+    this.vz = JUMP_V; this.jumps = this.z > 0 ? 2 : 1;
+    this.room.jump({ id: S.me.id });
+  }
+  say(t) { this.bubble(this.mine, t); this.room.chat({ id: S.me.id, nick: S.me.nickname, t }); chatLog(S.me.nickname, t, true); }
 
   setChar(c) {
-    this.myChar = c; this.me.setTexture('c' + c, { down: 1, left: 5, right: 9, up: 13 }[this.dir]);
-    this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.me.x, y: this.me.y });
+    this.myChar = c; if (!this.sitting) this.me.setTexture('c' + c, FACE[this.dir]); else this.me.setTexture('c' + c, SIT);
+    this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.pos.x, y: this.pos.y });
+  }
+
+  sendMove(force) {
+    const now = this.time.now, moving = this.me.anims.isPlaying, s = this.sitting;
+    const m = { id: S.me.id, nick: S.me.nickname, char: this.myChar, x: Math.round(this.pos.x), y: Math.round(this.pos.y), d: this.dir, m: moving,
+      r: this.running ? 1 : 0, s: s ? [s.x, s.y, s.d] : 0 };
+    const L = this.lastSent;
+    const changed = force || !L || L.m !== moving || (moving && now - this.sentAt > 250) || (!moving && (L.x !== m.x || L.y !== m.y));
+    if (changed) { this.room.move(m); this.sentAt = now; this.lastSent = m; }
   }
 
   syncOthers(dt) {
-    const moving = this.me.anims.isPlaying, now = this.time.now;
-    const m = { id: S.me.id, nick: S.me.nickname, char: this.myChar, x: Math.round(this.me.x), y: Math.round(this.me.y), d: this.dir, m: moving };
-    const changed = !this.lastSent || this.lastSent.m !== moving || (moving && now - this.sentAt > 250);
-    if (changed && (moving || !this.lastSent || this.lastSent.x !== m.x || this.lastSent.y !== m.y || this.lastSent.m)) {
-      this.room.move(m); this.sentAt = now; this.lastSent = m;
-    }
+    this.sendMove(false);
     const near = [...this.others.values()].sort((a, b) =>
-      Math.hypot(a.spr.x - this.me.x, a.spr.y - this.me.y) - Math.hypot(b.spr.x - this.me.x, b.spr.y - this.me.y));
+      Math.hypot(a.tx - this.pos.x, a.ty - this.pos.y) - Math.hypot(b.tx - this.pos.x, b.ty - this.pos.y));
     near.forEach((o, i) => {
       const vis = i < 20; o.spr.setVisible(vis); o.label.setVisible(vis); o.bub?.setVisible(vis);
-      const dx = o.tx - o.spr.x, dy = o.ty - o.spr.y, dist = Math.hypot(dx, dy);
-      const step = Math.min(dist, SPEED * 1.15 * dt);
-      if (dist > 1) o.spr.setPosition(o.spr.x + dx / dist * step, o.spr.y + dy / dist * step);
-      if (dist > 3 || o.moving) o.spr.anims.play(`${o.char}-${o.d}`, true);
-      else { o.spr.anims.stop(); o.spr.setFrame({ down: 1, left: 5, right: 9, up: 13 }[o.d] ?? 1); }
-      o.spr.setDepth(o.spr.y);
+      o.z = o.z || 0;
+      if (o.z > 0 || o.vz) { o.vz -= GRAV * dt; o.z += o.vz * dt; if (o.z <= 0) { o.z = 0; o.vz = 0; o.jumps = 0; } }
+      if (o.seat) {
+        o.fx = o.seat[0]; o.fy = o.seat[1];
+        o.spr.anims.stop(); o.spr.setFrame(SIT); o.spr.setPosition(o.fx, o.fy); o.spr.setDepth(o.seat[2]);
+      } else {
+        o.fx = o.fx ?? o.spr.x; o.fy = o.fy ?? o.spr.y;
+        const dx = o.tx - o.fx, dy = o.ty - o.fy, dist = Math.hypot(dx, dy);
+        const step = Math.min(dist, Math.max(SPEED * (o.run ? RUN : 1) * 1.15, dist * 4) * dt);
+        if (dist > 1) { o.fx += dx / dist * step; o.fy += dy / dist * step; }
+        if (dist > 3 || o.moving) { o.spr.anims.play(`${o.char}-${o.d}`, true); o.spr.anims.timeScale = o.run ? 1.6 : 1; }
+        else { o.spr.anims.stop(); o.spr.setFrame(FACE[o.d] ?? 1); }
+        o.spr.setPosition(o.fx, o.fy - o.z).setDepth(o.fy);
+      }
       o.label.setPosition(o.spr.x, o.spr.y - 104);
-      o.bub?.setPosition(o.spr.x, o.spr.y - 124);
     });
   }
 
   makeGlow() {
+    if (this.textures.exists('glow')) return;
     const c = this.textures.createCanvas('glow', 256, 256), g = c.getContext();
     const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
     grd.addColorStop(0, 'rgba(255,170,80,0.9)'); grd.addColorStop(1, 'rgba(255,120,40,0)');
@@ -215,56 +281,139 @@ class Cafe extends Phaser.Scene {
   }
 
   blocked(x, y) {
-    if (x < 20 || x > W - 20 || y > H - 4) return true;
+    if (x < 20 || x > W - 20 || y > MAP.H - 4) return true;
     return this.block.some(([bx, by, bw, bh]) => x > bx && x < bx + bw && y > by && y < by + bh);
   }
 
+  upsertOther(p) {
+    let o = this.others.get(p.id);
+    const ch = CHARS.includes(p.char) ? p.char : CHARS[0];
+    if (!o) {
+      const spr = this.add.sprite(p.x ?? TX, p.y ?? MAP.H - 90, 'c' + ch, 1).setOrigin(0.5, 1);
+      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
+      o = { spr, label, tx: spr.x, ty: spr.y, d: 'down', moving: false, char: ch, z: 0, vz: 0, offY: 100 };
+      this.others.set(p.id, o);
+    }
+    if (p.nick) o.label.setText(p.nick);
+    if (p.char && ch !== o.char) { o.char = ch; o.spr.setTexture('c' + ch, 1); }
+    return o;
+  }
+
+  // 말풍선 (채팅·NPC 대사). o = { spr, bub? }
+  bubble(o, t, ms = 5000) {
+    o.bub?.destroy();
+    const b = this.add.text(0, 0, t, { fontFamily: 'Pretendard', fontSize: '15px', color: '#2a1608', backgroundColor: '#fff3dd',
+      padding: { x: 9, y: 6 }, wordWrap: { width: 230, useAdvancedWrap: true }, align: 'center', resolution: 2 }).setOrigin(0.5, 1).setDepth(7002);
+    o.bub = b;
+    this.tweens.add({ targets: b, alpha: { from: 1, to: 0 }, delay: ms, duration: 400, onComplete: () => { b.destroy(); if (o.bub === b) o.bub = null; } });
+  }
+  placeBubble(o) { if (o.bub) o.bub.setPosition(o.spr.x, o.spr.y - (o.offY + 24)); }
+
   update(_, dtMs) {
-    const dt = dtMs / 1000, k = this.keys;
-    if (modalOpen()) { this.me.anims.stop(); return; }
-    let vx = (k.RIGHT.isDown || k.D.isDown) - (k.LEFT.isDown || k.A.isDown);
-    let vy = (k.DOWN.isDown || k.S.isDown) - (k.UP.isDown || k.W.isDown);
-    let power = 1;
-    if (!vx && !vy && stick.active) { vx = stick.x; vy = stick.y; power = Math.min(1, Math.hypot(vx, vy)); }
+    const dt = Math.min(dtMs, 50) / 1000;
+    const busy = modalOpen() || typing();
+    let vx = 0, vy = 0, power = 1;
+    if (!busy) {
+      vx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA');
+      vy = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');
+      if (!vx && !vy && stick.active) { vx = stick.x; vy = stick.y; power = Math.min(1, Math.hypot(vx, vy)); }
+    }
     const len = Math.hypot(vx, vy);
+    this.running = !busy && (key('ShiftLeft', 'ShiftRight') || (stick.active && power > 0.95));
+    if (len > 0.15 && this.sitting) this.stand();
     if (len > 0.15) {
       vx /= len; vy /= len;
-      const step = SPEED * power * dt;
-      const nx = this.me.x + vx * step, ny = this.me.y + vy * step;
-      if (!this.blocked(nx, ny)) this.me.setPosition(nx, ny);
-      else if (!this.blocked(nx, this.me.y)) this.me.x = nx;
-      else if (!this.blocked(this.me.x, ny)) this.me.y = ny;
+      const step = SPEED * (this.running ? RUN : 1) * power * dt;
+      const nx = this.pos.x + vx * step, ny = this.pos.y + vy * step;
+      if (!this.blocked(nx, ny)) { this.pos.x = nx; this.pos.y = ny; }
+      else if (!this.blocked(nx, this.pos.y)) this.pos.x = nx;
+      else if (!this.blocked(this.pos.x, ny)) this.pos.y = ny;
       this.dir = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
       this.me.anims.play(`${this.myChar}-${this.dir}`, true);
-    } else {
+      this.me.anims.timeScale = this.running ? 1.6 : 1;
+    } else if (!this.sitting) {
       this.me.anims.stop();
-      this.me.setFrame({ down: 1, left: 5, right: 9, up: 13 }[this.dir]);
+      this.me.setFrame(FACE[this.dir]);
     }
-    this.me.setDepth(this.me.y);
+    // 점프
+    if (this.z > 0 || this.vz) { this.vz -= GRAV * dt; this.z += this.vz * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; this.jumps = 0; } }
+    if (this.sitting) this.me.setPosition(this.sitting.x, this.sitting.y).setDepth(this.sitting.d);
+    else this.me.setPosition(this.pos.x, this.pos.y - this.z).setDepth(this.pos.y);
+    this.shadow.setPosition(this.pos.x, this.pos.y - 2).setVisible(this.z > 2 && !this.sitting).setScale(1 - Math.min(0.5, this.z / 300));
     this.syncOthers(dt);
     this.name.setPosition(this.me.x, this.me.y - 104).setText(S.me.nickname);
-    this.myBubble?.bub?.setPosition(this.me.x, this.me.y - 124);
+    [this.mine, this.staff, ...this.npcs, ...this.others.values()].forEach(o => this.placeBubble(o));
 
-    // 가까운 노트북 → 썸네일 카드
-    let best = null, bd = NEAR;
-    this.laptops.forEach(l => { const d = Phaser.Math.Distance.Between(l.spot.x, l.spot.y, this.me.x, this.me.y); if (d < bd) { bd = d; best = l.k; } });
+    // 가장 가까운 할 일 → 안내 띠 (+ 작품이면 썸네일 카드)
+    let best = null, bs = 1;
+    const fx = this.sitting ? this.sitting.sx : this.pos.x, fy = this.sitting ? this.sitting.sy : this.pos.y;
+    for (const it of this.inter) { const sc = Math.hypot(it.x - fx, it.y - fy) / it.r; if (sc < bs) { bs = sc; best = it; } }
+    if (this.sitting) best = null;
     if (best !== this.near) {
       this.near = best;
-      this.laptops.forEach(l => l.setTint(l.k === best ? 0xfff0b0 : 0xffffff));
-      this.showCard(best);
+      this.showCard(best?.w || null, best?.sx, best?.sy);
       const tip = document.getElementById('tip');
-      tip.classList.toggle('hidden', best == null);
-      if (best != null) tip.textContent = TOUCH ? '노트북을 눌러 보기' : '노트북을 누르거나 E로 보기';
+      tip.classList.toggle('hidden', !best);
+      if (best) {
+        const what = { work: '작품 보기', seat: best.w ? '앉아서 작품 보기' : '앉기', npc: '말 걸기', staff: '작품 올리기 · 안내' }[best.kind];
+        tip.textContent = TOUCH ? `눌러서 ${what}` : `E  ${what}`;
+      }
     }
+    if (this.time.now - this.mmAt > 120) { this.mmAt = this.time.now; drawMinimap(this); }
   }
 }
 
-// 폰: 왼쪽 아래 고정 조이스틱 (터치 기기에서만 보임)
+// ── 미니맵 (오른쪽 위): 나 + 테이블·카운터·소파 모양
+const mm = document.getElementById('minimap'), mctx = mm.getContext('2d');
+function drawMinimap(sc) {
+  const s = mm.width / W; mm.height = Math.round(MAP.H * s);
+  mctx.fillStyle = '#2a1a10'; mctx.fillRect(0, 0, mm.width, mm.height);
+  mctx.fillStyle = '#1c0f08'; mctx.fillRect(0, 0, mm.width, WALL_H * s);
+  mctx.fillStyle = '#8a5a34';
+  for (const [k, x, y, sc2] of MAP.props) {
+    const sz = { table_long: [LONG_W, 90], table4: [192, 90], table2: [96, 80], table_round: [96, 70], sofa: [200, 60], counter: [260, 80] }[k];
+    if (!sz) continue;
+    if (k === 'counter') mctx.fillStyle = '#d9a35a';
+    mctx.fillRect((x - sz[0] / 2) * s, (y - sz[1]) * s, sz[0] * s, sz[1] * s);
+    mctx.fillStyle = '#8a5a34';
+  }
+  mctx.fillStyle = '#ffcf6b'; mctx.font = 'bold 9px Pretendard'; mctx.fillText('📮', MAP.staff.x * s - 6, MAP.staff.y * s - 4);
+  const x = sc.sitting ? sc.sitting.x : sc.pos.x, y = sc.sitting ? sc.sitting.y : sc.pos.y;
+  mctx.fillStyle = '#7dff9a'; mctx.beginPath(); mctx.arc(x * s, y * s, 4, 0, 7); mctx.fill();
+  mctx.strokeStyle = '#1c0f08'; mctx.lineWidth = 1.5; mctx.stroke();
+}
+
+// ── 채팅 (12/18: 머리 위 말풍선 + 왼쪽 아래 창, 저장 안 함, 60자·1초에 한 번)
+const chatBox = document.getElementById('chat'), chatIn = document.getElementById('chat-in'), chatLines = document.getElementById('chat-log');
+let chatAt = 0;
+function openChat() { chatBox.classList.add('on'); chatIn.focus(); }
+function closeChat() { chatIn.value = ''; chatIn.blur(); chatBox.classList.remove('on'); }
+chatIn.addEventListener('keydown', e => {
+  e.stopPropagation();
+  if (e.key === 'Escape') closeChat();
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const t = chatIn.value.trim().slice(0, 60);
+  if (t && Date.now() - chatAt > 1000) { chatAt = Date.now(); window.__scene?.say(t); }
+  closeChat();
+});
+function chatLog(nick, t, mine) {
+  const d = document.createElement('div');
+  d.innerHTML = `<b${mine ? ' class="me"' : ''}>${esc(nick)}</b> ${esc(t)}`;
+  chatLines.append(d);
+  while (chatLines.children.length > 6) chatLines.firstChild.remove();
+  setTimeout(() => d.classList.add('old'), 20000);
+}
+
+// 폰: 왼쪽 아래 고정 조이스틱 + 오른쪽 아래 점프·채팅 단추 (터치 기기에서만 보임)
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const stick = { active: false, x: 0, y: 0 };
 if (TOUCH) {
   const base = document.getElementById('stick'), knob = base.querySelector('.knob');
   base.classList.remove('hidden');
+  document.getElementById('touch-btns').classList.remove('hidden');
+  document.getElementById('btn-jump').addEventListener('touchstart', e => { e.preventDefault(); if (!modalOpen()) window.__scene?.jump(); }, { passive: false });
+  document.getElementById('btn-chat').onclick = openChat;
   const R = 50;
   let id = null;
   const move = t => {
@@ -278,6 +427,15 @@ if (TOUCH) {
   window.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === id) { e.preventDefault(); move(t); } }, { passive: false });
   const end = e => { for (const t of e.changedTouches) if (t.identifier === id) { id = null; stick.active = false; stick.x = stick.y = 0; knob.style.transform = ''; } };
   window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
+}
+document.getElementById('tip').onclick = () => window.__scene?.interact();
+
+// ── 카운터 직원: 안내 + 작품 올리기 (12/18)
+function openStaff() {
+  const b = showModal(`<h2>☕ 카운터</h2><p>어서 오세요! 방과후 작업실 카페예요.</p><p>${esc(STAFF_LINE[S.me.vote_state] || STAFF_LINE.before)}</p>
+    <div class="row"><button class="px hot" data-a="up">📮 내 작품 올리기</button><button class="px" data-a="list">목록으로 보기</button></div>`);
+  b.querySelector('[data-a=up]').onclick = () => needName('작품을 올리려면').then(() => openUpload());
+  b.querySelector('[data-a=list]').onclick = openList;
 }
 
 // ── 작품 창 (←→로 다음 작품: 이번 접속의 무작위 순서대로)
@@ -388,7 +546,7 @@ function openList() {
 function openMe() {
   const b = showModal(`<h2>나</h2>` + form([{ name: 'nick', label: '별명 (머리 위에 보여요)', value: S.me.nickname, max: 12 }], '별명 바꾸기') +
     `<h3>캐릭터</h3><div class="chars">${CHARS.map(c => `<button class="ch ${c === S.me.char ? 'on' : ''}" data-c="${c}" style="background-image:url(assets/chars/${c}.png)"></button>`).join('')}</div>`);
-  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.me.x, y: window.__scene.me.y }); hideModal(); });
+  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.pos.x, y: window.__scene.pos.y }); hideModal(); });
   b.querySelectorAll('.ch').forEach(el => el.onclick = async () => {
     S.me = await net.updateMe(null, el.dataset.c); window.__scene?.setChar(el.dataset.c);
     b.querySelectorAll('.ch').forEach(x => x.classList.toggle('on', x === el));
@@ -403,8 +561,6 @@ async function reloadWorks() {
 document.getElementById('btn-list').onclick = openList;
 document.getElementById('btn-upload').onclick = () => needName('작품을 올리려면').then(() => openUpload());
 document.getElementById('btn-me').onclick = openMe;
-document.getElementById('emoji').innerHTML = EMOJI.map((e, i) => `<button class="px" data-e="${i}" title="${i + 1}">${e}</button>`).join('');
-document.getElementById('emoji').onclick = ev => { const b = ev.target.closest('[data-e]'); if (b) sendEmoji(EMOJI[+b.dataset.e]); };
 
 // ── 실명 + 숫자 4자리: 처음 하트·올리기 때 한 번만 (12/17 사용자: 입장은 이름 없이 바로)
 function needName(why) {
@@ -420,7 +576,7 @@ function needName(why) {
       S.me = await net.claimName(v.real, v.pin);
       if (S.me.id !== old) {   // 다른 기기에서 쓰던 나로 합쳐짐 → 별명·캐릭터·같이 보이기 다시
         const sc = window.__scene;
-        if (sc) { sc.room.leave(); sc.joinNet(); sc.setChar(S.me.char); }
+        if (sc) { sc.room.leave(); sc.others.forEach(o => { o.spr.destroy(); o.label.destroy(); }); sc.others.clear(); sc.joinNet(); sc.setChar(S.me.char); }
         await reloadWorks();
       }
       hideModal(); resolve();
@@ -428,10 +584,23 @@ function needName(why) {
   });
 }
 
-// ── 입장 → 게임 시작 (이름 없이 바로. 별명은 무작위 "손님 NN", '나'에서 바꿈)
+
+// ── 입장 → 게임 시작 (12/18: 별명만 묻는다. 무작위 "손님 NN"이 채워져 있어 바로 '들어가기'만 눌러도 됨)
 function entry() {
-  return net.join(`손님 ${10 + Math.floor(Math.random() * 90)}`, rnd(CHARS));   // 캐릭터도 처음엔 무작위
+  return new Promise(resolve => {
+    const b = showModal(`<h1 class="logo">방과후 작업실 카페</h1>
+      <p>선생님들이 만든 웹앱이 노트북마다 켜져 있어요. 걸어 다니며 구경하고, 마음에 드는 작품에 하트를 눌러 주세요.</p>` + form([
+      { name: 'nick', label: '별명 (머리 위에 보여요)', value: `손님 ${10 + Math.floor(Math.random() * 90)}`, required: true, max: 12 },
+    ], '들어가기') + `<p class="note small">방향키·WASD 걷기 · Shift 달리기 · 스페이스 점프 · E 보기·앉기·말 걸기 · Enter 채팅</p>`
+      + (net.ONLINE ? '' : '<p class="note small">연습 모드 — 서버에 아직 연결 안 됨. 이 기기에만 저장돼요.</p>'), { closable: false });
+    const inp = b.querySelector('input[name=nick]'); inp.select();
+    bindForm(b, async v => {
+      const me = await net.join(v.nick, rnd(CHARS));   // 캐릭터는 처음엔 무작위 (12/17)
+      hideModal(); resolve(me);
+    });
+  });
 }
+
 (async () => {
   S.me = await net.start();
   if (!S.me) S.me = await entry();
