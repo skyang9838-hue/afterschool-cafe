@@ -7,7 +7,7 @@ import { esc, showModal, hideModal, modalOpen, form, bindForm } from './ui.js';
 const VIEW_W = 1280, VIEW_H = 800;  // 화면에 보이는 크기 (게임 좌표)
 const SPEED = 220;                  // 걷기 px/초
 const NEAR = 80;                    // 노트북 서서 보는 자리에서 이만큼 안이면 안내
-const CHARS = ['01', '02', '04', '05', '06', '07', '08', '10', '11', '12', '13', '14', '15'];  // 손님 캐릭터 (16 = 카운터 직원)
+const CHARS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '18'];  // 손님 캐릭터 (16·17 = 카운터 직원)
 const STAFF = '16';
 
 const MAP = buildMap();
@@ -94,7 +94,7 @@ class Cafe extends Phaser.Scene {
         for (const p of list) if (p.id !== S.me.id) this.upsertOther(p);
       },
       onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
-      onMove: m => { const o = this.others.get(m.id) || this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m;
+      onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
       onEmoji: e => { const o = this.others.get(e.id); if (o) this.bubble(o, e.e); },
       onJoin: () => { this.lastSent = null; },   // 새로 온 사람에게 내 지금 자리 한 번 보내기
@@ -136,7 +136,7 @@ class Cafe extends Phaser.Scene {
   syncOthers(dt) {
     // 내 위치: 움직이는 동안만 초당 4번, 멈추면 한 번
     const moving = this.me.anims.isPlaying, now = this.time.now;
-    const m = { id: S.me.id, x: Math.round(this.me.x), y: Math.round(this.me.y), d: this.dir, m: moving };
+    const m = { id: S.me.id, nick: S.me.nickname, char: this.myChar, x: Math.round(this.me.x), y: Math.round(this.me.y), d: this.dir, m: moving };
     const changed = !this.lastSent || this.lastSent.m !== moving || (moving && now - this.sentAt > 250);
     if (changed && (moving || !this.lastSent || this.lastSent.x !== m.x || this.lastSent.y !== m.y || this.lastSent.m)) {
       this.room.move(m); this.sentAt = now; this.lastSent = m;
@@ -238,7 +238,7 @@ function heartBox(w) {
   if (w.mine) return `<div class="note">내 작품이에요 (내 작품엔 하트를 못 눌러요)</div>`;
   if (vs === 'before') return `<div class="note">❤️ 하트는 투표가 열리면 누를 수 있어요</div>`;
   if (vs === 'closed') return `<div class="note">투표가 끝났어요</div>`;
-  return `<button class="px heart ${on ? 'on' : ''}" data-act="heart">${on ? '❤️ 하트 뺐다 넣기' : '🤍 하트 누르기'}</button>
+  return `<button class="px heart ${on ? 'on' : ''}" data-act="heart">${on ? '❤️ 하트 누름 · 다시 누르면 빼기' : '🤍 하트 누르기'}</button>
     <span class="note">남은 하트 ${2 - used}/2</span>`;
 }
 function openWork(i) {
