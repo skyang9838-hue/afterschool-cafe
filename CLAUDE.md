@@ -10,7 +10,10 @@
 - 캐릭터: `public/assets/chars/NN.png` (14명, 16 = 카운터 직원). 모아 보기 `docs/그림/캐릭터 모아 보기/`. **12/17 23:55에 빠진 4명 + 소품 시트 3장 자동 재생성 예약**(Codex 한도). 생성은 한 줄로만 — 두 줄 동시에 돌리면 서로 그림을 집어 감(12/17 겹침 사고). 그림이 늘어 1.3MB → 나중에 보이는 캐릭터만 받기.
 - ④ 서버 연결됨 (12/17 밤): Supabase 프로젝트 `afterschool-cafe` (ref `xswxzxazwycaesopthyf`, **지역 ap-south-1 뭄바이** — 대시보드가 서울을 안 골라 줌. 사용자와 "일단 뭄바이, ⑤에서 렉 재 보고 느리면 서울로 옮김" 정함). 설계 `supabase/schema.sql` (표는 RLS로 다 막고 함수만). 익명 로그인 켬. 입장·올리기·같은 실명 다른 기기·하트 2표·내 작품 금지·투표 전 금지 — 실제 서버로 시험 통과(시험 데이터 지움). `.env.local`에 URL·공개 키·**관리자 비밀번호(임시 무작위)**.
 - 서버 손질: 관리 토큰 `~/.supabase/access-token`(사용자가 넣음, 12/24쯤 만료) + Management API `POST /v1/projects/{ref}/database/query`. Supabase CLI는 이 컴에서 받기가 끊김(인터넷 느림·보안 프로그램) → 안 씀. 크롬 확장 창은 Supabase 로그인이 안 된 다른 프로필.
-- 다음: 관리자 화면(열기·마감·순위·표 내역·4자리 초기화) · 여러 명 같이 보이기(Realtime) · 썸네일 · 배포(Vercel) → ⑤ 학교 노트북·폰에서 렉 재기.
+- 12/17 밤 완료: 관리자 화면(`admin.html`: 열기·마감·순위·누른 사람·4자리 초기화·비번 바꾸기), 같이 보이기(Presence+Broadcast, 위치 DB 저장 안 함, 초당 4번·보간·가까운 20명만 그림)+이모티콘 4개(1~4 키), 캐릭터 16명.
+- **배포 = GitHub Pages** `https://skyang9838-hue.github.io/afterschool-cafe/` (관리자 `.../admin.html`). `bash tools/deploy.sh`로 빌드→gh-pages 가지. Vercel은 로그인 만료라 안 씀(서버가 Supabase라 정적으로 충분).
+- 배포 주소에서 검증 통과(12/17): PC 2명+폰 1명 동시, 폰 조이스틱 이동이 PC에 보임, 이모티콘 도착 약 0.35초, 하트→관리자 순위 반영, 마감, 첫 화면 약 4초(이 컴 인터넷). 시험 데이터 지움.
+- 다음: ⑤ 학교 노트북·폰에서 렉·첫 화면 재기 · 관리자 비밀번호를 사용자 것으로 바꾸기(관리자 화면에서) · 썸네일(방법 미정) · 배경음 · 소품 시트 19~21 정리 · 모아 보기 화면에 새 캐릭터 · 첫 화면 줄이기(보이는 캐릭터만 불러오기).
 - 그림 뽑는 법: Codex 앱 CLI(`Get-AppxPackage OpenAI.Codex` 안 `app\resources\codex.exe`), `-m gpt-6.3-astra -i 시안.png -`(글은 표준 입력 — `-i` 뒤에 글을 쓰면 그림으로 먹음), 배경은 마젠타로 시켜 `tools/clean_*.py`로 지움.
 
 **주의**
