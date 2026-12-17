@@ -68,7 +68,9 @@ for name, row in zip(names, frames):
 F["right"] = [f.transpose(Image.FLIP_LEFT_RIGHT) for f in F["left"]]
 
 # 시트 저장 (줄: down, left, right, up, sit)
-fw = max(f.width for k in F for f in F[k]);
+# 프레임 폭 고정 (게임에서 spritesheet로 읽음). 넓은 프레임은 가운데로 잘림
+fw = CW
+F = {k: [f.crop(((f.width - CW) // 2, 0, (f.width - CW) // 2 + CW, CH)) if f.width > CW else f for f in v] for k, v in F.items()}
 sheet = Image.new("RGBA", (fw * 4, CH * 5))
 for j, k in enumerate(["down", "left", "right", "up", "sit"]):
     for i, f in enumerate(F[k]):
