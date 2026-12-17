@@ -74,10 +74,11 @@ class Cafe extends Phaser.Scene {
     ['down', 'left', 'right', 'up'].forEach((d, r) =>
       this.anims.create({ key: d, frames: this.anims.generateFrameNumbers('char1', { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 }));
     this.me = this.add.sprite(640, 740, 'char1', 1).setOrigin(0.5, 1);
-    this.dir = 'down'; this.target = null;
+    this.dir = 'down';
     this.name = this.add.text(0, 0, '나', { fontFamily: 'Pretendard', fontSize: '18px', fontStyle: '700', color: '#fff3dd', stroke: '#1c0f08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(6000);
 
-    this.input.on('pointerdown', p => { this.target = { x: p.worldX, y: p.worldY }; });
+    // 화면이 나를 따라감 (맵이 화면보다 커지면 효과가 남)
+    this.cameras.main.setBounds(0, 0, W, H).startFollow(this.me, true, 0.15, 0.15);
     this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,E,SPACE');
     this.input.keyboard.on('keydown', e => { if ((e.key === 'e' || e.key === ' ') && this.near != null) this.openWork(this.near); });
   }
@@ -99,19 +100,16 @@ class Cafe extends Phaser.Scene {
     const dt = dtMs / 1000, k = this.keys;
     let vx = (k.RIGHT.isDown || k.D.isDown) - (k.LEFT.isDown || k.A.isDown);
     let vy = (k.DOWN.isDown || k.S.isDown) - (k.UP.isDown || k.W.isDown);
-    if (vx || vy) this.target = null;
-    else if (this.target) {
-      const dx = this.target.x - this.me.x, dy = this.target.y - this.me.y, d = Math.hypot(dx, dy);
-      if (d < 6) this.target = null; else { vx = dx / d; vy = dy / d; }
-    }
+    let power = 1;
+    if (!vx && !vy && stick.active) { vx = stick.x; vy = stick.y; power = Math.min(1, Math.hypot(vx, vy)); }
     const len = Math.hypot(vx, vy);
-    if (len) {
+    if (len > 0.15) {
       vx /= len; vy /= len;
-      const nx = this.me.x + vx * SPEED * dt, ny = this.me.y + vy * SPEED * dt;
+      const step = SPEED * power * dt;
+      const nx = this.me.x + vx * step, ny = this.me.y + vy * step;
       if (!this.blocked(nx, ny)) this.me.setPosition(nx, ny);
       else if (!this.blocked(nx, this.me.y)) this.me.x = nx;
       else if (!this.blocked(this.me.x, ny)) this.me.y = ny;
-      else this.target = null;
       this.dir = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
       this.me.anims.play(this.dir, true);
     } else {
@@ -129,7 +127,7 @@ class Cafe extends Phaser.Scene {
       this.laptops.forEach((l, i) => l.setTint(i === best ? 0xfff0b0 : 0xffffff));
       const tip = document.getElementById('tip');
       tip.classList.toggle('hidden', best == null);
-      if (best != null) tip.textContent = `${WORKS[best].title} — 노트북을 누르거나 E`;
+      if (best != null) tip.textContent = `${WORKS[best].title} — ${TOUCH ? '노트북을 눌러요' : '노트북을 누르거나 E'}`;
     }
   }
 
@@ -138,6 +136,27 @@ class Cafe extends Phaser.Scene {
     showModal(`<h2>${w.title}</h2><p>${w.desc}</p><div class="thumb" style="height:300px">작품 화면 (올라오면 여기에 실제 작품이 떠요)</div>
       <p style="margin-top:14px">❤️ 하트는 투표가 열리면 누를 수 있어요 · 남은 하트 2/2</p>`);
   }
+}
+
+// 폰: 왼쪽 아래 고정 조이스틱 (터치 기기에서만 보임)
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+const stick = { active: false, x: 0, y: 0 };
+if (TOUCH) {
+  const base = document.getElementById('stick'), knob = base.querySelector('.knob');
+  base.classList.remove('hidden');
+  const R = 50;
+  let id = null;
+  const move = t => {
+    const b = base.getBoundingClientRect();
+    let dx = t.clientX - (b.left + b.width / 2), dy = t.clientY - (b.top + b.height / 2);
+    const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    stick.x = dx / R; stick.y = dy / R; stick.active = true;
+  };
+  base.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; id = t.identifier; move(t); }, { passive: false });
+  window.addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === id) { e.preventDefault(); move(t); } }, { passive: false });
+  const end = e => { for (const t of e.changedTouches) if (t.identifier === id) { id = null; stick.active = false; stick.x = stick.y = 0; knob.style.transform = ''; } };
+  window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
 }
 
 function showModal(html) {
