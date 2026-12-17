@@ -3,7 +3,7 @@
 -- 참가자는 표를 직접 못 읽고 못 쓴다. 전부 아래 함수(RPC)로만. 함수는 security definer로 규칙을 서버에서 검사.
 -- 기기 로그인 = Supabase 익명 로그인(auth.uid()). 같은 실명 + 숫자 4자리면 다른 기기도 같은 사람으로 이어 줌.
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- 사람
 create table if not exists players (
@@ -56,14 +56,14 @@ alter table settings enable row level security;
 revoke all on players, devices, works, hearts, settings from anon, authenticated;
 
 -- ── 안쪽 도우미
-create or replace function _me() returns uuid language sql stable security definer set search_path = public as $$
+create or replace function _me() returns uuid language sql stable security definer set search_path = public, extensions as $$
   select player_id from devices where auth_uid = auth.uid()
 $$;
 revoke all on function _me() from public, anon, authenticated;
 
 -- ── 참가자 함수
 -- 나는 누구? (없으면 null → 입장 화면)
-create or replace function me() returns json language sql stable security definer set search_path = public as $$
+create or replace function me() returns json language sql stable security definer set search_path = public, extensions as $$
   select json_build_object('id', p.id, 'nickname', p.nickname, 'char', p.char,
     'hearts', coalesce((select json_agg(h.work_id) from hearts h where h.voter = p.id), '[]'::json),
     'vote_state', (select vote_state from settings))
@@ -72,7 +72,7 @@ $$;
 
 -- 입장: 처음이면 만들고, 같은 실명이 있으면 4자리 확인 후 이 기기를 이어 줌
 create or replace function join_cafe(p_real text, p_nick text, p_pin text, p_char text) returns json
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 declare pl players;
 begin
   if auth.uid() is null then raise exception '로그인 없음'; end if;
@@ -98,7 +98,7 @@ end $$;
 
 -- 별명·캐릭터 바꾸기
 create or replace function update_me(p_nick text, p_char text) returns json
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, extensions as $$
 begin
   if _me() is null then raise exception '입장 먼저'; end if;
   update players set nickname = coalesce(nullif(btrim(p_nick), ''), nickname), char = coalesce(p_char, char) where id = _me();
@@ -106,7 +106,7 @@ begin
 end $$;
 
 -- 작품 목록 (만든 사람·하트 수 없음). mine = 내 작품인지 (내 것만 고치기용)
-create or replace function list_works() returns json language sql stable security definer set search_path = public as $$
+create or replace function list_works() returns json language sql stable security definer set search_path = public, extensions as $$
   select coalesce(json_agg(json_build_object('id', w.id, 'url', w.url, 'title', w.title, 'summary', w.summary,
     'story', w.story, 'thumb_url', w.thumb_url, 'mine', w.owner = _me()) order by w.id), '[]'::json)
   from works w where not w.hidden
@@ -114,7 +114,7 @@ $$;
 
 -- 작품 올리기·고치기 (마감 전까지)
 create or replace function save_work(p_id bigint, p_url text, p_title text, p_summary text, p_story text, p_thumb text)
-returns bigint language plpgsql security definer set search_path = public as $$
+returns bigint language plpgsql security definer set search_path = public, extensions as $$
 declare me_id uuid := _me(); wid bigint;
 begin
   if me_id is null then raise exception '입장 먼저'; end if;
@@ -134,14 +134,14 @@ begin
   return wid;
 end $$;
 
-create or replace function delete_work(p_id bigint) returns void language plpgsql security definer set search_path = public as $$
+create or replace function delete_work(p_id bigint) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if (select vote_state from settings) = 'closed' then raise exception '마감됐어요'; end if;
   delete from works where id = p_id and owner = _me();
 end $$;
 
 -- 하트 누르기/빼기 (투표 중에만, 2표, 내 작품 금지)
-create or replace function toggle_heart(p_work bigint) returns json language plpgsql security definer set search_path = public as $$
+create or replace function toggle_heart(p_work bigint) returns json language plpgsql security definer set search_path = public, extensions as $$
 declare me_id uuid := _me();
 begin
   if me_id is null then raise exception '입장 먼저'; end if;
@@ -158,12 +158,12 @@ begin
 end $$;
 
 -- ── 관리자 함수 (비밀번호 확인)
-create or replace function _admin_ok(p_pw text) returns boolean language sql stable security definer set search_path = public as $$
+create or replace function _admin_ok(p_pw text) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select admin_hash = crypt(p_pw, admin_hash) from settings
 $$;
 revoke all on function _admin_ok(text) from public, anon, authenticated;
 
-create or replace function admin_state(p_pw text) returns json language plpgsql security definer set search_path = public as $$
+create or replace function admin_state(p_pw text) returns json language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not _admin_ok(p_pw) then raise exception '비밀번호가 달라요'; end if;
   return json_build_object(
@@ -178,14 +178,14 @@ begin
         'locked', pin_fails >= 5, 'works', (select count(*) from works w where w.owner = players.id)) order by real_name) from players), '[]'::json));
 end $$;
 
-create or replace function admin_set_vote(p_pw text, p_state text) returns void language plpgsql security definer set search_path = public as $$
+create or replace function admin_set_vote(p_pw text, p_state text) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not _admin_ok(p_pw) then raise exception '비밀번호가 달라요'; end if;
   update settings set vote_state = p_state;
 end $$;
 
 -- 4자리 초기화 (12/17 관리자 화면에 넣기로 한 유일한 추가 기능): 새 4자리로 바꾸고 잠금 풂
-create or replace function admin_reset_pin(p_pw text, p_player uuid, p_pin text) returns void language plpgsql security definer set search_path = public as $$
+create or replace function admin_reset_pin(p_pw text, p_player uuid, p_pin text) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not _admin_ok(p_pw) then raise exception '비밀번호가 달라요'; end if;
   if p_pin !~ '^[0-9]{4}$' then raise exception '숫자 4자리'; end if;
