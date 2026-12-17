@@ -5,18 +5,35 @@ import * as net from './net.js';
 import { esc, showModal, hideModal, modalOpen, form, bindForm } from './ui.js';
 
 const ZOOM = 1.25;                  // 12/18 사용자: 1.5배는 너무 큼 → 예전(1배)과의 중간
-const SPEED = 220, RUN = 1.7;       // 걷기 px/초, 달리기 배수 (Shift · 폰은 조이스틱 끝까지)
-const JUMP_V = 430, GRAV = 1500;    // 점프 (스페이스, 공중에서 한 번 더 = 더블 점프)
+const SPEED = 220, RUN = 1.35;      // 걷기 px/초, 달리기 배수 (Shift · 폰은 조이스틱 끝까지). 12/18 1.7은 너무 빠름
+const JUMP_V = 430, GRAV = 1500;    // 점프 (스페이스, 한 번만 — 12/18 더블 점프 뺌)
 const SIT = 16;                     // 캐릭터 시트에서 앉은 그림 칸
 const CHARS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '18'];  // 손님 캐릭터 (16·17 = 카운터 직원)
 const STAFF = '16';
 const NPC_CHARS = ['05', '11', '13'];
-// NPC·직원 대사 (12/18 초안 — 사용자 확인 전)
-const NPC_LINES = [
-  ['버튼 하나 옮기는 데 벌써 세 시간째예요…', "AI한테 '아까 그거 말고'만 열 번 했어요.", '내일 수업에 쓰려면 오늘 밤엔 끝내야 해요!'],
-  ["애들이 눌러 보더니 '선생님 이거 게임이에요?' 하더라고요.", '배포 버튼 누를 때가 제일 떨려요.', '막히면 화면 캡처해서 보여 주는 게 최고예요.'],
-  ['저는 우리 반 급식 알려 주는 앱 만드는 중이에요.', '커피 세 잔째… 그래도 돌아가니까 기분 좋네요.', '구경하다 마음에 드는 작품엔 하트 꼭 눌러 주세요!'],
+// NPC 대사 (12/18: 두 마디 + 그 뒤로는 마무리 한 마디만. 멀리 갔다 오면 처음부터). 초안 — 사용자 확인 전
+const NPC_LINES = [   // 큰 테이블 NPC 3명
+  ['버튼 하나 옮기는 데 벌써 세 시간째예요…', "AI한테 '아까 그거 말고'만 열 번 했어요.", '(다시 타자에 집중한다)'],
+  ["애들이 눌러 보더니 '선생님 이거 게임이에요?' 하더라고요.", '배포 버튼 누를 때가 제일 떨려요.', '(화면을 보며 고개를 끄덕인다)'],
+  ['저는 우리 반 급식 알려 주는 앱 만드는 중이에요.', '커피 세 잔째… 그래도 돌아가니까 기분 좋네요.', '(커피를 홀짝인다)'],
 ];
+const GUEST_LINES = [   // 소파·2인석 손님 (접속마다 무작위로 붙음)
+  ['오늘은 구경만 하러 왔어요.', '노트북마다 다 선생님들 작품이래요. 신기하죠?', '(창밖을 바라본다)'],
+  ['저 책장에 클로드 코드 책이 있더라고요.', 'E 누르면 펼쳐져요. 꿀팁이 꽤 있어요.', '(책장을 힐끔 본다)'],
+  ['저도 다음엔 하나 올려 보려고요.', '카운터에 가면 올릴 수 있대요.', '(메모를 끄적인다)'],
+  ['하트는 두 개뿐이라 아껴 쓰는 중이에요.', '벌써 마음에 드는 게 세 개라 고민이에요.', '(고민에 빠진다)'],
+];
+// 책장 = 클로드 코드 책 (12/18 사용자: 자주 쓰는 기능·바이브코딩 꿀팁)
+const BOOKS = [
+  { t: "클로드의 기억 노트 CLAUDE.md", l: ["프로젝트 폴더에 CLAUDE.md를 두면 대화를 시작할 때 자동으로 읽어요.", "/init을 치면 이 폴더에 맞는 기본 초안을 만들어 줘요.", "\"6학년이 쓰니까 글씨는 크게\"처럼 규칙을 적어 두면 편해요.", "\"이거 CLAUDE.md에 추가해 줘\"라고 하면 바로 적어 줘요."] },
+  { t: "계획 먼저, 코딩은 나중에", l: ["Shift+Tab을 누르면 계획 모드로 바뀌어요. 여러 번 눌러 맞추면 돼요.", "계획 모드에서는 파일을 읽고 계획만 세워요. 고치지는 않아요.", "계획이 괜찮으면 승인하고, 그다음부터 만들어요.", "큰 기능일수록 계획부터 보면 덜 헤매요."] },
+  { t: "잘못 가면 되돌리기", l: ["입력창이 비어 있을 때 Esc를 두 번 누르면 되돌리기 메뉴가 열려요.", "대화만, 코드만, 둘 다 골라서 되돌릴 수 있어요.", "명령어로 바뀐 파일은 안 돌아가요. 잘 된 날은 git 커밋!", "메뉴가 안 열리면 /rewind를 치면 돼요."] },
+  { t: "백 마디보다 화면 한 장", l: ["화면 캡처를 복사한 뒤 Windows에서는 Alt+V로 붙여넣어요.", "캡처 파일을 창에 끌어다 놓아도 그림을 볼 수 있어요.", "\"이 버튼이 겹쳐 보여\" + 사진이 말만 하는 것보다 빨라요.", "에러 메시지는 요약하지 말고 통째로 붙여넣어요."] },
+  { t: "자주 쓰는 슬래시 명령 네 개", l: ["/clear — 새 주제를 시작할 때 대화를 비워요. 기억 노트는 그대로.", "/compact — 대화가 길어지면 요약해서 자리를 비워요.", "/resume — 지난 대화를 골라서 다시 불러와요.", "/model — 쓸 모델을 바꿔요. Windows에서는 Alt+P로도 돼요."] },
+  { t: "한 번에 하나씩", l: ["\"게임 전체 만들어 줘\"보다 \"시작 화면부터\"가 잘 돼요.", "하나 만들면 직접 눌러 보고 다음으로 넘어가요.", "마음에 안 들면 무엇이 어떻게 다른지 구체적으로 말해요.", "큰 일은 /plan으로 계획부터 받아 보세요."] },
+  { t: "파일 콕 집기와 바로 실행", l: ["@파일이름을 쓰면 그 파일을 콕 집어 대화에 넣어요.", "맨 앞에 !를 붙이면 명령을 바로 실행하고 결과를 대화에 넣어요.", "방향키 ↑로 아까 보낸 말을 다시 불러와요.", "아주 큰 파일은 일부만 들어갈 수 있어요."] },
+  { t: "만든 걸 세상에 내보내기", l: ["\"GitHub에 올리고 GitHub Pages로 배포해 줘\"라고 해 보세요.", "처음 한 번은 GitHub 로그인과 연결이 필요해요.", "주소를 나눠 주기 전에 학생 개인정보가 없는지 봐요.", "비밀번호와 API 키는 공개 저장소에 절대 올리지 않아요."] },
+];   // 12/18 클로드 코드 공식 문서와 대조함 (8권 Pages는 이 프로젝트 실제 배포 흐름)
 const STAFF_LINE = {
   before: '만든 웹앱 주소를 주시면 노트북 하나에 켜 드려요. 하트 투표는 열리면 누를 수 있어요.',
   open: '지금 투표 중이에요! 노트북을 둘러보고 마음에 드는 작품 2개에 하트를 눌러 주세요.',
@@ -25,6 +42,7 @@ const STAFF_LINE = {
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const FACE = { down: 1, left: 5, right: 9, up: 13 };
+const FONT = 'Galmuri11, Pretendard, sans-serif';   // 12/18 갈무리 (픽셀 글꼴)
 
 let MAP = buildMap(2);
 // 상태. order = 이번 접속에서 정한 작품 순서(무작위, 사람마다·접속마다 다름). order[k]번째 작품이 자리 k에 앉음
@@ -94,22 +112,22 @@ class Cafe extends Phaser.Scene {
       if (!this.anims.exists(`${c}-${d}`))
         this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 });
     });
-    const label = (t, color = '#fff3dd') => this.add.text(0, 0, t, { fontFamily: 'Pretendard', fontSize: '17px', fontStyle: '700', color, stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
+    const label = (t, color = '#fff3dd') => this.add.text(0, 0, t, { fontFamily: FONT, fontSize: '17px', fontStyle: '700', color, stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
 
     // 카운터 직원 + 머리 위 "작품 올리기" 표시 (12/18: 여기서 올림)
     const st = MAP.staff;
     this.staff = { spr: this.add.sprite(st.x, st.y, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(st.y), offY: 130 };
-    this.upSign = this.add.text(st.x, st.y - 106, '📮 작품 올리기', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#1c0f08',
+    this.upSign = this.add.text(st.x, st.y - 106, '📮 작품 올리기', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#1c0f08',
       backgroundColor: '#ffcf6b', padding: { x: 8, y: 5 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7001);
     this.tweens.add({ targets: this.upSign, y: '-=8', yoyo: true, repeat: -1, duration: 600, ease: 'Sine.inOut' });
 
+    this.guests = null; this.tagHidden = null;   // scene.restart 때 옛 것 버림
     // NPC: 첫 테이블 왼쪽에 모여 작업 (노트북 화면 빛, 살짝 들썩)
     this.npcs = MAP.npcs.map((n, i) => {
       const spr = this.add.sprite(n.x, n.y, 'c' + NPC_CHARS[i % NPC_CHARS.length], SIT).setOrigin(0.5, 1).setDepth(n.d);
       this.add.image(n.x, n.ty - 78, 'laptop_front').setOrigin(0.5, 1).setDepth(n.ty + 2);
-      this.add.image(n.x, n.ty - 106, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002);
       this.tweens.add({ targets: spr, y: n.y - 2, yoyo: true, repeat: -1, duration: 260 + i * 70, delay: i * 150, hold: 120 });
-      return { spr, i, line: -1, offY: 100, x: n.x, y: n.y };
+      return { spr, lines: NPC_LINES[i % NPC_LINES.length], t: 0, offY: 100, x: n.x, y: n.y };
     });
 
     this.myChar = CHARS.includes(S.me.char) ? S.me.char : CHARS[0];
@@ -138,6 +156,12 @@ class Cafe extends Phaser.Scene {
     if (!this.unloadHooked) { this.unloadHooked = true; addEventListener('beforeunload', () => window.__scene?.room?.leave()); }
     this.events.once('shutdown', () => this.room?.leave());
     this.mmAt = 0;
+    this.time.addEvent({ delay: 260, loop: true, callback: () => {   // 작품 노트북 위로 반짝이가 올라감
+      if (!this.sparkSpots?.length) return;
+      const [x, y, ty] = rnd(this.sparkSpots);
+      const t = this.add.text(x + (Math.random() * 30 - 15), y, '✦', { fontSize: '20px', color: '#ffe08a' }).setOrigin(0.5).setDepth(ty + 4);
+      this.tweens.add({ targets: t, y: y - 34, alpha: 0, scale: 0.5, duration: 1100, onComplete: () => t.destroy() });
+    } });
   }
 
   joinNet() {   // 처음 + 실명 넣다가 다른 기기의 나로 합쳐졌을 때 (id가 바뀜)
@@ -147,7 +171,7 @@ class Cafe extends Phaser.Scene {
       onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
       onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m; o.run = m.r; o.seat = m.s || null;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
-      onJump: j => { const o = this.others.get(j.id); if (o && (o.z <= 0 || (o.jumps || 0) < 2)) { o.vz = JUMP_V; o.jumps = (o.z > 0 ? (o.jumps || 1) : 0) + 1; } },
+      onJump: j => { const o = this.others.get(j.id); if (o && o.z <= 0) o.vz = JUMP_V; },
       onChat: c => { const o = this.others.get(c.id); if (o) this.bubble(o, c.t); chatLog(c.nick, c.t); },
       onJoin: () => { this.lastSent = null; },
     });
@@ -157,11 +181,13 @@ class Cafe extends Phaser.Scene {
 
   // 가까이 가면: 머리 위 제목 팻말(맵 안) + 화면 아래 썸네일 카드(HTML)
   makeCard() {
-    this.sign = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '15px', fontStyle: '700', color: '#fff3dd',
+    this.sign = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '15px', fontStyle: '700', color: '#fff3dd',
       backgroundColor: '#3a2416', padding: { x: 8, y: 4 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
   }
   showCard(w, x, y) {
     const card = document.getElementById('peek');
+    if (this.tagHidden) { this.tagHidden.setVisible(true); this.tagHidden = null; }
+    if (w?._tag) { w._tag.setVisible(false); this.tagHidden = w._tag; y = w._tag.y; }
     if (!w) { this.sign.setVisible(false); card.classList.add('hidden'); return; }
     this.sign.setText(w.title.length > 20 ? w.title.slice(0, 19) + '…' : w.title).setPosition(x, y).setVisible(true);
     card.innerHTML = `${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="">` : ''}<b>${esc(w.title)}</b>${w.summary ? `<span>${esc(w.summary)}</span>` : ''}`;
@@ -171,6 +197,7 @@ class Cafe extends Phaser.Scene {
   // 작품 수만큼만 노트북 + 말 걸기·앉기 지점 목록
   refreshLaptops() {
     if (tablesFor(S.works.length) !== MAP.tables) { this.scene.restart(); return; }   // 작품이 차서 테이블이 늘거나 줆
+    this.tagHidden = null;
     this.seatLayer.forEach(o => o.destroy()); this.seatLayer = [];
     syncOrder();
     // 썸네일 불러오기 (처음 보는 것만)
@@ -185,6 +212,7 @@ class Cafe extends Phaser.Scene {
 
     const add = o => { this.seatLayer.push(o); return o; };
     this.inter = [];   // E로 할 수 있는 것: { kind, x, y, r, ... }
+    this.sparkSpots = [];
     MAP.slots.forEach((s, k) => {
       const w = this.slotWork(k); if (!w) return;
       const lap = add(this.add.image(s.x, s.y, 'laptop_front').setOrigin(0.5, 1).setDepth(s.ty + 2).setInteractive({ useHandCursor: true }));
@@ -192,6 +220,14 @@ class Cafe extends Phaser.Scene {
       add(this.add.image(s.x, s.y - 28, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.55).setDepth(5002));
       const key = this.thumbKeys.get(w.thumb_url);
       if (key && this.textures.exists(key)) add(this.add.image(s.x, s.y - 28.5, key).setDisplaySize(26, 15).setDepth(s.ty + 3));
+      // 12/18: 제출한 작품이 티 나게 — 바닥 빛 원 + 짧은 제목 팻말(앞 6글자, 가까이 가면 전체 팻말로 바뀜)
+      const ring = add(this.add.ellipse(s.x, s.y + 4, 92, 30, 0xffc060, 0.3).setDepth(s.ty + 1).setBlendMode(Phaser.BlendModes.ADD));
+      this.tweens.add({ targets: ring, alpha: { from: 0.35, to: 0.75 }, scaleX: { from: 0.9, to: 1.1 }, yoyo: true, repeat: -1, duration: 900, ease: 'Sine.inOut' });
+      add(this.add.image(s.x, s.ty + 18, 'glow').setBlendMode(Phaser.BlendModes.ADD).setScale(0.55, 0.25).setAlpha(0.45).setDepth(5002));
+      const short = w.title.length > 6 ? w.title.slice(0, 6) + '…' : w.title;
+      w._tag = add(this.add.text(s.x, s.y - 44, short, { fontFamily: FONT, fontSize: '13px', color: '#ffe8b8', backgroundColor: '#2a1608d0',
+        padding: { x: 5, y: 3 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(6990));
+      this.sparkSpots.push([s.x, s.y - 30, s.ty]);
       if (!s.seat) this.inter.push({ kind: 'work', w, x: s.x, y: s.ty + 30, r: 70, sx: s.x, sy: s.y - 40 });
       else s.work = w;
     });
@@ -201,9 +237,16 @@ class Cafe extends Phaser.Scene {
       this.inter.push({ kind: 'seat', seat, w, x: seat.sx, y: seat.sy, r: 55, sx: seat.x, sy: seat.y - 104 });
     }
     // 소파·2인석 장식 손님 (빈자리 몇 개만)
-    MAP.seats.filter(s => !s.slot).forEach((s, i) => { if (i % 3 === 1) { s.deco = true; add(this.add.sprite(s.x, s.y, 'c' + rnd(CHARS), SIT).setOrigin(0.5, 1).setDepth(s.d)); } });
+    if (!this.guests) {   // 소파·2인석 손님 = 말 거는 NPC (한 번만 정함)
+      const pool = shuffle(GUEST_LINES);
+      this.guests = MAP.seats.filter(s => !s.slot).filter((_, i) => i % 3 === 1).map((s, i) => {
+        s.deco = true;
+        return { spr: this.add.sprite(s.x, s.y, 'c' + rnd(CHARS), SIT).setOrigin(0.5, 1).setDepth(s.d), lines: pool[i % pool.length], t: 0, offY: 100, x: s.x, y: s.sy };
+      });
+    }
     this.inter = this.inter.filter(it => !(it.kind === 'seat' && it.seat.deco));
-    this.npcs.forEach(n => this.inter.push({ kind: 'npc', n, x: n.x, y: n.y, r: 100 }));
+    [...this.npcs, ...this.guests].forEach(n => this.inter.push({ kind: 'npc', n, x: n.x, y: n.y, r: 100 }));
+    MAP.props.filter(p => p[0] === 'bookshelf').forEach(([, x, y], i) => this.inter.push({ kind: 'book', b: i, x, y: y + 30, r: 90 }));
     this.inter.push({ kind: 'staff', x: MAP.staff.x, y: MAP.staff.y + 40, r: 100 });
     this.near = undefined; this.showCard(null);
   }
@@ -213,7 +256,8 @@ class Cafe extends Phaser.Scene {
     const it = this.near; if (!it || modalOpen()) return;
     if (it.kind === 'work') openWork(it.w.id);
     else if (it.kind === 'seat') { this.sit(it.seat); if (it.w) openWork(it.w.id); }
-    else if (it.kind === 'npc') { const n = it.n; n.line = (n.line + 1) % NPC_LINES[n.i].length; this.bubble(n, NPC_LINES[n.i][n.line], 4000); }
+    else if (it.kind === 'npc') { const n = it.n; this.bubble(n, n.lines[Math.min(n.t, 2)], 4000); n.t++; }
+    else if (it.kind === 'book') openBook(it.b);
     else if (it.kind === 'staff') openStaff();
   }
   sit(seat) {
@@ -228,8 +272,8 @@ class Cafe extends Phaser.Scene {
   }
   jump() {
     if (this.sitting) this.stand();
-    if (this.z > 0 && this.jumps >= 2) return;
-    this.vz = JUMP_V; this.jumps = this.z > 0 ? 2 : 1;
+    if (this.z > 0) return;
+    this.vz = JUMP_V;
     this.room.jump({ id: S.me.id });
   }
   say(t) { this.bubble(this.mine, t); this.room.chat({ id: S.me.id, nick: S.me.nickname, t }); chatLog(S.me.nickname, t, true); }
@@ -290,7 +334,7 @@ class Cafe extends Phaser.Scene {
     const ch = CHARS.includes(p.char) ? p.char : CHARS[0];
     if (!o) {
       const spr = this.add.sprite(p.x ?? TX, p.y ?? MAP.H - 90, 'c' + ch, 1).setOrigin(0.5, 1);
-      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
+      const label = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
       o = { spr, label, tx: spr.x, ty: spr.y, d: 'down', moving: false, char: ch, z: 0, vz: 0, offY: 100 };
       this.others.set(p.id, o);
     }
@@ -302,7 +346,7 @@ class Cafe extends Phaser.Scene {
   // 말풍선 (채팅·NPC 대사). o = { spr, bub? }
   bubble(o, t, ms = 5000) {
     o.bub?.destroy();
-    const b = this.add.text(0, 0, t, { fontFamily: 'Pretendard', fontSize: '15px', color: '#2a1608', backgroundColor: '#fff3dd',
+    const b = this.add.text(0, 0, t, { fontFamily: FONT, fontSize: '15px', color: '#2a1608', backgroundColor: '#fff3dd',
       padding: { x: 9, y: 6 }, wordWrap: { width: 230, useAdvancedWrap: true }, align: 'center', resolution: 2 }).setOrigin(0.5, 1).setDepth(7002);
     o.bub = b;
     this.tweens.add({ targets: b, alpha: { from: 1, to: 0 }, delay: ms, duration: 400, onComplete: () => { b.destroy(); if (o.bub === b) o.bub = null; } });
@@ -342,7 +386,8 @@ class Cafe extends Phaser.Scene {
     this.shadow.setPosition(this.pos.x, this.pos.y - 2).setVisible(this.z > 2 && !this.sitting).setScale(1 - Math.min(0.5, this.z / 300));
     this.syncOthers(dt);
     this.name.setPosition(this.me.x, this.me.y - 104).setText(S.me.nickname);
-    [this.mine, this.staff, ...this.npcs, ...this.others.values()].forEach(o => this.placeBubble(o));
+    [this.mine, this.staff, ...this.npcs, ...this.guests, ...this.others.values()].forEach(o => this.placeBubble(o));
+    for (const n of [...this.npcs, ...this.guests]) if (n.t && Math.hypot(n.x - this.pos.x, n.y - this.pos.y) > 320) n.t = 0;   // 멀리 갔다 오면 처음부터
 
     // 가장 가까운 할 일 → 안내 띠 (+ 작품이면 썸네일 카드)
     let best = null, bs = 1;
@@ -355,7 +400,7 @@ class Cafe extends Phaser.Scene {
       const tip = document.getElementById('tip');
       tip.classList.toggle('hidden', !best);
       if (best) {
-        const what = { work: '작품 보기', seat: best.w ? '앉아서 작품 보기' : '앉기', npc: '말 걸기', staff: '작품 올리기 · 안내' }[best.kind];
+        const what = { work: '작품 보기', seat: best.w ? '앉아서 작품 보기' : '앉기', npc: '말 걸기', staff: '작품 올리기 · 안내', book: '책 펼치기' }[best.kind];
         tip.textContent = TOUCH ? `눌러서 ${what}` : `E  ${what}`;
       }
     }
@@ -377,7 +422,7 @@ function drawMinimap(sc) {
     mctx.fillRect((x - sz[0] / 2) * s, (y - sz[1]) * s, sz[0] * s, sz[1] * s);
     mctx.fillStyle = '#d89a5c';
   }
-  mctx.fillStyle = '#ffcf6b'; mctx.font = 'bold 9px Pretendard'; mctx.fillText('📮', MAP.staff.x * s - 6, MAP.staff.y * s - 4);
+  mctx.fillStyle = '#ffcf6b'; mctx.font = 'bold 9px sans-serif'; mctx.fillText('📮', MAP.staff.x * s - 6, MAP.staff.y * s - 4);
   const x = sc.sitting ? sc.sitting.x : sc.pos.x, y = sc.sitting ? sc.sitting.y : sc.pos.y;
   mctx.fillStyle = '#7dff9a'; mctx.beginPath(); mctx.arc(x * s, y * s, 4, 0, 7); mctx.fill();
   mctx.strokeStyle = '#1c0f08'; mctx.lineWidth = 1.5; mctx.stroke();
@@ -429,6 +474,17 @@ if (TOUCH) {
   window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
 }
 document.getElementById('tip').onclick = () => window.__scene?.interact();
+
+// ── 책장: 클로드 코드 책 한 권 펼치기, ◀ ▶로 다른 권 (12/18)
+function openBook(i) {
+  if (!BOOKS.length) return;
+  i = ((i % BOOKS.length) + BOOKS.length) % BOOKS.length;
+  const bk = BOOKS[i];
+  const b = showModal(`<div class="book"><div class="book-n">📖 클로드 코드 책 ${i + 1}/${BOOKS.length}</div>
+    <h2>${esc(bk.t)}</h2><ul>${bk.l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="row"><button class="px" data-d="-1">◀ 앞 권</button><button class="px" data-d="1">다음 권 ▶</button></div></div>`);
+  b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => openBook(i + +x.dataset.d));
+}
 
 // ── 카운터 직원: 안내 + 작품 올리기 (12/18)
 function openStaff() {
@@ -640,6 +696,7 @@ function entry() {
   S.me = await net.start();
   if (!S.me) S.me = await entry();
   S.works = await net.listWorks();
+  await Promise.race([document.fonts.load('16px Galmuri11'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});   // 캔버스 글자가 옛 글꼴로 굳지 않게
   window.__game = new Phaser.Game({
     type: Phaser.AUTO, parent: 'game', backgroundColor: '#120b07',
     pixelArt: true, scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },

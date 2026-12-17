@@ -130,3 +130,15 @@ form.f .err{font-size:16px}
 /* 넓은 화면은 화면 위 창·단추를 통째로 키움 (게임 그림은 카메라 확대로 커지는데 글자만 작아 보여서) */
 @media (min-width:1500px){#modal .card,#hud,#tip,#peek,#chat,#minimap,#title{zoom:1.2}}
 @media (min-width:2200px){#modal .card,#hud,#tip,#peek,#chat,#minimap,#title{zoom:1.5}}
+/* 12/18: 갈무리(픽셀 글꼴). 긴 글(만든 이야기·입력 칸)만 읽기 쉬운 글꼴 */
+html,body,button.px,button.px.t-go,#t-nick,.kbd,form.f input,a.btn,#chat-in{font-family:Galmuri11,Pretendard,sans-serif!important}
+.t-logo{font-family:Galmuri14,Galmuri11,sans-serif;font-weight:700;letter-spacing:0}
+.story,.wstory,form.f textarea{font-family:Pretendard,sans-serif!important}
+/* 책 창 */
+.book{background:#f3e2c4;color:#3a2210;padding:22px 26px;margin:-6px;box-shadow:inset 0 0 0 4px #8a5a34,inset 0 0 0 8px #f3e2c4,inset 0 0 0 10px #c79b66}
+.book h2{color:#3a2210;margin:6px 0 12px!important}
+.book-n{font-size:15px;color:#8a5a34}
+.book ul{margin:0 0 6px;padding-left:22px;line-height:1.8}
+.book li{margin:4px 0}
+.book button.px{font-size:17px}
+#modal .card:has(.book) .close{color:#3a2210;z-index:2;right:22px;top:20px}
