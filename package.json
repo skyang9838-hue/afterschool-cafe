@@ -2,7 +2,16 @@
   "name": "afterschool-cafe",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
-  "dependencies": { "phaser": "^3.90.0" },
-  "devDependencies": { "vite": "^8.4.4" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
 }

@@ -1,0 +1,48 @@
+// 서버 연결 (Supabase). .env.local에 VITE_SUPABASE_URL·VITE_SUPABASE_ANON_KEY가 없으면 "연습 모드"(이 기기에만 저장).
+import { createClient } from '@supabase/supabase-js';
+
+const URL = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+export const ONLINE = !!(URL && KEY);
+const sb = ONLINE ? createClient(URL, KEY) : null;
+
+async function rpc(fn, args = {}) {
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ── 연습 모드: localStorage 흉내 (서버 붙기 전 화면 확인용)
+const L = {
+  get: k => JSON.parse(localStorage.getItem('cafe_' + k) || 'null'),
+  set: (k, v) => localStorage.setItem('cafe_' + k, JSON.stringify(v)),
+};
+const fake = {
+  me: () => L.get('me'),
+  join: (real, nick, pin, char) => { const m = { id: 'local', nickname: nick, char, hearts: [], vote_state: 'before' }; L.set('me', m); return m; },
+  updateMe: (nick, char) => { const m = { ...L.get('me'), nickname: nick || L.get('me').nickname, char: char || L.get('me').char }; L.set('me', m); return m; },
+  works: () => L.get('works') || [],
+  saveWork: w => {
+    const list = L.get('works') || [];
+    if (w.id) Object.assign(list.find(x => x.id === w.id), w);
+    else { if (list.length >= 40) throw new Error('자리가 다 찼어요 (40개)'); list.push({ ...w, id: Date.now(), mine: true }); }
+    L.set('works', list); return w.id;
+  },
+  deleteWork: id => L.set('works', (L.get('works') || []).filter(x => x.id !== id)),
+  toggleHeart: () => { throw new Error('연습 모드에서는 하트를 못 눌러요'); },
+};
+
+// ── 밖에서 쓰는 것
+export async function start() {
+  if (!ONLINE) return fake.me();
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { const r = await sb.auth.signInAnonymously(); if (r.error) throw new Error(r.error.message); }
+  return rpc('me');
+}
+export const join = (real, nick, pin, char) => ONLINE ? rpc('join_cafe', { p_real: real, p_nick: nick, p_pin: pin, p_char: char }) : fake.join(real, nick, pin, char);
+export const updateMe = (nick, char) => ONLINE ? rpc('update_me', { p_nick: nick, p_char: char }) : fake.updateMe(nick, char);
+export const listWorks = () => ONLINE ? rpc('list_works') : fake.works();
+export const saveWork = w => ONLINE
+  ? rpc('save_work', { p_id: w.id || null, p_url: w.url, p_title: w.title, p_summary: w.summary, p_story: w.story, p_thumb: w.thumb_url || null })
+  : fake.saveWork(w);
+export const deleteWork = id => ONLINE ? rpc('delete_work', { p_id: id }) : fake.deleteWork(id);
+export const toggleHeart = id => ONLINE ? rpc('toggle_heart', { p_work: id }) : fake.toggleHeart(id);
