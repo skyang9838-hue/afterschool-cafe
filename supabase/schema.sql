@@ -181,7 +181,7 @@ end $$;
 create or replace function admin_set_vote(p_pw text, p_state text) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if not _admin_ok(p_pw) then raise exception '비밀번호가 달라요'; end if;
-  update settings set vote_state = p_state;
+  update settings set vote_state = p_state where id = 1;
 end $$;
 
 -- 4자리 초기화 (12/17 관리자 화면에 넣기로 한 유일한 추가 기능): 새 4자리로 바꾸고 잠금 풂
@@ -195,3 +195,12 @@ end $$;
 grant execute on function me(), join_cafe(text, text, text, text), update_me(text, text), list_works(),
   save_work(bigint, text, text, text, text, text), delete_work(bigint), toggle_heart(bigint),
   admin_state(text), admin_set_vote(text, text), admin_reset_pin(text, uuid, text) to anon, authenticated;
+
+-- 관리자 비밀번호 바꾸기 (관리자 화면 안에서)
+create or replace function admin_set_password(p_pw text, p_new text) returns void language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not _admin_ok(p_pw) then raise exception '비밀번호가 달라요'; end if;
+  if length(p_new) < 6 then raise exception '새 비밀번호는 6글자 이상'; end if;
+  update settings set admin_hash = crypt(p_new, gen_salt('bf')) where id = 1;
+end $$;
+grant execute on function admin_set_password(text, text) to anon, authenticated;

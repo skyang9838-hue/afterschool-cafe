@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>관리자 — 방과후 작업실 카페</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+<style>
+body{margin:0;background:#1a120c;color:#f3e2cc;font-family:Pretendard,"맑은 고딕",sans-serif;padding:24px 28px}
+h1{font-size:24px;margin:0 0 16px}h2{font-size:18px;margin:28px 0 10px}
+.card{background:#2a1c12;border-radius:10px;padding:16px 18px;margin-bottom:16px}
+button{font:700 15px Pretendard,sans-serif;background:#4c2f1c;color:#f6e6cf;border:0;padding:9px 14px;border-radius:6px;cursor:pointer}
+button:hover{background:#6b4128}button.on{background:#2f6a3a}button.warn{background:#7a2b2b}
+input{font:16px Pretendard,sans-serif;background:#1d120b;color:#f6e6cf;border:2px solid #6b4128;padding:8px 10px;border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #3d2a1c;vertical-align:top}
+th{color:#c9a882;font-weight:600}.n{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px}
+.note{color:#c9a882;font-size:14px}.err{color:#ff9b86}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.hidden{display:none}a{color:#ffbf7a}
+</style>
+</head>
+<body>
+<h1>방과후 작업실 카페 — 관리자</h1>
+<div id="login" class="card">
+  <form id="f-login" class="row"><input id="pw" type="password" placeholder="관리자 비밀번호" autofocus><button>들어가기</button><span class="err" id="e-login"></span></form>
+</div>
+<div id="main" class="hidden">
+  <div class="card">
+    <div class="row"><b>투표</b> <span id="state" class="note"></span></div>
+    <div class="row" style="margin-top:10px">
+      <button data-s="before">열기 전</button><button data-s="open">투표 열기</button><button data-s="closed" class="warn">마감</button>
+      <span class="note">하트 수는 참가자에게 안 보여요. 마감하면 올리기·고치기도 멈춰요.</span>
+    </div>
+  </div>
+  <h2>순위 <span class="note" id="upd"></span></h2>
+  <div class="card"><table><thead><tr><th>#</th><th>하트</th><th>작품</th><th>만든 사람</th><th>누른 사람</th></tr></thead><tbody id="rank"></tbody></table></div>
+  <h2>참가자 <span class="note" id="pcount"></span></h2>
+  <div class="card"><table><thead><tr><th>실명</th><th>별명</th><th>작품</th><th>4자리</th></tr></thead><tbody id="players"></tbody></table></div>
+  <h2>관리자 비밀번호 바꾸기</h2>
+  <div class="card"><form id="f-pw" class="row"><input id="newpw" type="password" placeholder="새 비밀번호 (6글자 이상)"><button>바꾸기</button><span class="note" id="e-pw"></span></form></div>
+</div>
+<script type="module" src="/src/admin.js"></script>
+</body>
+</html>

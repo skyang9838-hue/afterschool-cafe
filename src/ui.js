@@ -18,9 +18,11 @@ export function hideModal() {
   const f = onClose; onClose = null; if (f) f();
 }
 export const modalOpen = () => !$('modal').classList.contains('hidden');
-document.querySelector('#modal .close').onclick = hideModal;
-$('modal').onclick = e => { if (e.target.id === 'modal' && $('modal').dataset.closable) hideModal(); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen() && $('modal').dataset.closable) hideModal(); });
+if ($('modal')) {  // 카페 화면에만 있음 (관리자 화면은 esc만 씀)
+  document.querySelector('#modal .close').onclick = hideModal;
+  $('modal').onclick = e => { if (e.target.id === 'modal' && $('modal').dataset.closable) hideModal(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen() && $('modal').dataset.closable) hideModal(); });
+}
 
 // 폼 하나 짜기: fields = [{name,label,type,placeholder,value,max}]
 export function form(fields, submitLabel) {
