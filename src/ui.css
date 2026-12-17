@@ -39,3 +39,5 @@ details{margin:8px 0}summary{cursor:pointer;color:#e8d3b6}.story{white-space:pre
 .chars{display:grid;grid-template-columns:repeat(auto-fill,64px);gap:8px;margin-top:8px}
 .ch{width:64px;height:102px;border:3px solid transparent;background:#2a190f no-repeat 0 0;background-size:256px 510px;image-rendering:pixelated;cursor:pointer;padding:0}
 .ch.on{border-color:#e0a25e}
+#emoji{position:fixed;left:50%;top:16px;transform:translateX(-50%);display:flex;gap:10px}
+#emoji button.px{font-size:20px;padding:6px 10px}

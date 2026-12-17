@@ -14,6 +14,13 @@ const MAP = buildMap();
 // 상태: 나·작품. 노트북 i번 = 작품 목록 i번째 (올린 순서대로 자리가 참)
 const S = { me: null, works: [] };
 const workAt = i => S.works[i] || null;
+const EMOJI = ['❤️', '😭', '😮', '👍'];
+function sendEmoji(e) {
+  const sc = window.__scene; if (!sc) return;
+  sc.myBubble = sc.myBubble || { spr: sc.me, label: sc.name };
+  sc.bubble(sc.myBubble, e);
+  sc.room.emoji({ id: S.me.id, e });
+}
 
 class Cafe extends Phaser.Scene {
   preload() {
@@ -78,6 +85,42 @@ class Cafe extends Phaser.Scene {
     this.input.keyboard.on('keydown', e => { if ((e.key === 'e' || e.key === ' ') && this.near != null && !modalOpen()) openWork(this.near); });
     this.refreshLaptops();
     window.__scene = this;
+
+    // 같이 보이기
+    this.others = new Map();
+    this.sentAt = 0; this.lastSent = null;
+    this.room = net.joinRoom({ ...S.me, x: this.me.x, y: this.me.y }, {
+      onState: list => {
+        for (const p of list) if (p.id !== S.me.id) this.upsertOther(p);
+      },
+      onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); this.others.delete(id); } },
+      onMove: m => { const o = this.others.get(m.id) || this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m;
+        if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
+      onEmoji: e => { const o = this.others.get(e.id); if (o) this.bubble(o, e.e); },
+      onJoin: () => { this.lastSent = null; },   // 새로 온 사람에게 내 지금 자리 한 번 보내기
+    });
+    addEventListener('beforeunload', () => this.room.leave());
+    this.input.keyboard.on('keydown', e => { const i = '1234'.indexOf(e.key); if (i >= 0 && !modalOpen()) sendEmoji(EMOJI[i]); });
+  }
+
+  upsertOther(p) {
+    let o = this.others.get(p.id);
+    const ch = CHARS.includes(p.char) ? p.char : CHARS[0];
+    if (!o) {
+      const spr = this.add.sprite(p.x ?? 1130, p.y ?? 1200, 'c' + ch, 1).setOrigin(0.5, 1);
+      const label = this.add.text(0, 0, '', { fontFamily: 'Pretendard', fontSize: '16px', fontStyle: '700', color: '#ffe0b0', stroke: '#1c0f08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(6000);
+      o = { spr, label, tx: spr.x, ty: spr.y, d: 'down', moving: false, char: ch };
+      this.others.set(p.id, o);
+    }
+    if (p.nick) o.label.setText(p.nick);
+    if (p.char && ch !== o.char) { o.char = ch; o.spr.setTexture('c' + ch, 1); }
+    return o;
+  }
+
+  bubble(o, e) {
+    o.bub?.destroy();
+    o.bub = this.add.text(0, 0, e, { fontSize: '34px' }).setOrigin(0.5, 1).setDepth(6001);
+    this.tweens.add({ targets: o.bub, alpha: { from: 1, to: 0 }, delay: 1800, duration: 500, onComplete: () => { o.bub?.destroy(); o.bub = null; } });
   }
 
   // 작품 있는 노트북은 화면이 켜짐, 빈 자리는 어둡게
@@ -87,6 +130,31 @@ class Cafe extends Phaser.Scene {
   }
   setChar(c) {
     this.myChar = c; this.me.setTexture('c' + c, { down: 1, left: 5, right: 9, up: 13 }[this.dir]);
+    this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.me.x, y: this.me.y });
+  }
+
+  syncOthers(dt) {
+    // 내 위치: 움직이는 동안만 초당 4번, 멈추면 한 번
+    const moving = this.me.anims.isPlaying, now = this.time.now;
+    const m = { id: S.me.id, x: Math.round(this.me.x), y: Math.round(this.me.y), d: this.dir, m: moving };
+    const changed = !this.lastSent || this.lastSent.m !== moving || (moving && now - this.sentAt > 250);
+    if (changed && (moving || !this.lastSent || this.lastSent.x !== m.x || this.lastSent.y !== m.y || this.lastSent.m)) {
+      this.room.move(m); this.sentAt = now; this.lastSent = m;
+    }
+    // 다른 사람: 받은 자리 쪽으로 부드럽게. 가까운 20명만 그림 (느린 기기)
+    const near = [...this.others.values()].sort((a, b) =>
+      Math.hypot(a.spr.x - this.me.x, a.spr.y - this.me.y) - Math.hypot(b.spr.x - this.me.x, b.spr.y - this.me.y));
+    near.forEach((o, i) => {
+      const vis = i < 20; o.spr.setVisible(vis); o.label.setVisible(vis); o.bub?.setVisible(vis);
+      const dx = o.tx - o.spr.x, dy = o.ty - o.spr.y, dist = Math.hypot(dx, dy);
+      const step = Math.min(dist, SPEED * 1.15 * dt);
+      if (dist > 1) o.spr.setPosition(o.spr.x + dx / dist * step, o.spr.y + dy / dist * step);
+      if (dist > 3 || o.moving) o.spr.anims.play(`${o.char}-${o.d}`, true);
+      else { o.spr.anims.stop(); o.spr.setFrame({ down: 1, left: 5, right: 9, up: 13 }[o.d] ?? 1); }
+      o.spr.setDepth(o.spr.y);
+      o.label.setPosition(o.spr.x, o.spr.y - 104);
+      o.bub?.setPosition(o.spr.x, o.spr.y - 124);
+    });
   }
 
   makeGlow() {
@@ -124,7 +192,9 @@ class Cafe extends Phaser.Scene {
       this.me.setFrame({ down: 1, left: 5, right: 9, up: 13 }[this.dir]);
     }
     this.me.setDepth(this.me.y);
+    this.syncOthers(dt);
     this.name.setPosition(this.me.x, this.me.y - 104).setText(S.me.nickname);
+    this.myBubble?.bub?.setPosition(this.me.x, this.me.y - 124);
 
     // 가까운 노트북
     let best = null, bd = NEAR;
@@ -223,7 +293,7 @@ function openList() {
 function openMe() {
   const b = showModal(`<h2>나</h2>` + form([{ name: 'nick', label: '별명 (머리 위에 보여요)', value: S.me.nickname, max: 12 }], '별명 바꾸기') +
     `<h3>캐릭터</h3><div class="chars">${CHARS.map(c => `<button class="ch ${c === S.me.char ? 'on' : ''}" data-c="${c}" style="background-image:url(assets/chars/${c}.png)"></button>`).join('')}</div>`);
-  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); hideModal(); });
+  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.me.x, y: window.__scene.me.y }); hideModal(); });
   b.querySelectorAll('.ch').forEach(el => el.onclick = async () => {
     S.me = await net.updateMe(null, el.dataset.c); window.__scene?.setChar(el.dataset.c);
     b.querySelectorAll('.ch').forEach(x => x.classList.toggle('on', x === el));
@@ -238,6 +308,8 @@ async function reloadWorks() {
 document.getElementById('btn-list').onclick = openList;
 document.getElementById('btn-upload').onclick = () => openUpload();
 document.getElementById('btn-me').onclick = openMe;
+document.getElementById('emoji').innerHTML = EMOJI.map((e, i) => `<button class="px" data-e="${i}" title="${i + 1}">${e}</button>`).join('');
+document.getElementById('emoji').onclick = ev => { const b = ev.target.closest('[data-e]'); if (b) sendEmoji(EMOJI[+b.dataset.e]); };
 
 // ── 입장 → 게임 시작
 function entry() {
