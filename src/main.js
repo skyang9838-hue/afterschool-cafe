@@ -46,9 +46,32 @@ const STAFF_LINE = {
   open: '지금 투표 중이에요! 노트북을 둘러보고 마음에 드는 작품 2개에 하트를 눌러 주세요.',
   closed: '투표가 끝났어요. 와 주셔서 고마워요!',
 };
+// 벽 액자 (12/18 프로브: 로고 대신 떠올리게 하는 픽셀 그림 + 이름 팻말, E → 한 줄 소개)
+const FRAMES = [
+  { k: 'frame_claude', x: 464, name: '클로드', who: 'Anthropic', l: '긴 글을 잘 읽고 코딩에 강해요. 이 카페도 클로드 코드로 만들었어요.' },
+  { k: 'frame_gpt', x: 1008, name: 'ChatGPT', who: 'OpenAI', l: '가장 많은 사람이 쓰는 대화형 AI예요. 그림·음성도 다뤄요.' },
+  { k: 'frame_gemini', x: 1552, name: '제미나이', who: 'Google', l: '구글 문서·지메일·유튜브 같은 구글 서비스와 잘 이어져요.' },
+];
+const FRAME_Y = 118;
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const FACE = { down: 1, left: 5, right: 9, up: 13 };
+// 12/18 대각선 걷기: 시트 6줄째 = 왼쪽-아래(dl), 7줄째 = 왼쪽-위(ul). 오른쪽은 뒤집어서. 그림이 없는 캐릭터는 옆모습으로
+const DIAG_ROW = { dl: 5, ul: 6 };
+let SCENE = null;
+const hasDiag = c => SCENE?.textures.get('c' + c).frameTotal > 28;
+function look(c, d) {   // → [애니 이름, 서 있는 칸, 뒤집기]
+  if (d && d.length === 2) {
+    const flip = d[1] === 'r', base = d[0] + 'l';
+    if (hasDiag(c)) return [`${c}-${base}`, DIAG_ROW[base] * 4 + 1, flip];
+    d = flip ? 'right' : 'left';
+  }
+  if (!FACE[d]) d = 'down';
+  return [`${c}-${d}`, FACE[d], false];
+}
+function walk(spr, c, d) { const [k, , f] = look(c, d); spr.setFlipX(f); spr.anims.play(k, true); }
+function face(spr, c, d) { const [, fr, f] = look(c, d); spr.anims.stop(); spr.setFlipX(f); spr.setFrame(fr); }
+function sitPose(spr) { spr.anims.stop(); spr.setFlipX(false); spr.setFrame(SIT); }
 const FONT = 'Galmuri11, Pretendard, sans-serif';   // 12/18 갈무리 (픽셀 글꼴)
 
 let MAP = buildMap(2);
@@ -85,9 +108,10 @@ const key = (...c) => c.some(k => down.has(k));
 class Cafe extends Phaser.Scene {
   preload() {
     this.load.setCORS('anonymous');
-    const names = ['table4', 'table2', 'table_round', 'table_long', 'laptop_front', 'lamp', 'sofa', 'chair',
+    const names = ['table4', 'table2', 'table_round', 'table_long', 'laptop_front', 'laptop_back', 'lamp', 'sofa', 'chair',
       'plant', 'bookshelf', 'mug', 'floor', 'wall_window', 'wall_plain', 'pendant', 'counter', 'cake', 'rug_rect', 'rug_round'];
     names.forEach(n => this.load.image(n, `assets/${n}.png`));
+    FRAMES.forEach(f => this.load.image(f.k, `assets/${f.k}.png`));
     [...CHARS, STAFF].forEach(c => this.load.spritesheet('c' + c, `assets/chars/${c}.png`, { frameWidth: 64, frameHeight: 102 }));
   }
 
@@ -108,6 +132,11 @@ class Cafe extends Phaser.Scene {
       else if (s) img.setScale(s);
       img.setDepth(d ?? y);
     }
+    for (const f of FRAMES) if (this.textures.exists(f.k)) {
+      this.add.image(f.x, FRAME_Y, f.k).setDepth(3);
+      this.add.text(f.x, FRAME_Y + this.textures.get(f.k).getSourceImage().height / 2 + 6, f.name, { fontFamily: FONT, fontSize: '13px', color: '#1c0f08',
+        backgroundColor: '#d9a35a', padding: { x: 6, y: 2 }, resolution: 2 }).setOrigin(0.5, 0).setDepth(4);
+    }
     for (const [x, y, ty] of MAP.lamps) this.add.image(x, y, 'lamp').setOrigin(0.5, 1).setDepth(ty + 3);
     this.block = [...MAP.block, ...footBlocks(this, MAP.props)];
 
@@ -119,12 +148,17 @@ class Cafe extends Phaser.Scene {
       if (!this.anims.exists(`${c}-${d}`))
         this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 });
     });
+    SCENE = this;
+    for (const c of CHARS) if (hasDiag(c)) Object.entries(DIAG_ROW).forEach(([d, r]) => {
+      if (!this.anims.exists(`${c}-${d}`))
+        this.anims.create({ key: `${c}-${d}`, frames: this.anims.generateFrameNumbers('c' + c, { start: r * 4, end: r * 4 + 3 }), frameRate: 8, repeat: -1 });
+    });
     const label = (t, color = '#fff3dd') => this.add.text(0, 0, t, { fontFamily: FONT, fontSize: '17px', fontStyle: '700', color, stroke: '#1c0f08', strokeThickness: 4, resolution: 2 }).setOrigin(0.5, 1).setDepth(6000);
 
     // 카운터 직원 + 머리 위 "작품 올리기" 표시 (12/18: 여기서 올림)
     const st = MAP.staff;
     this.staff = { spr: this.add.sprite(st.x, st.y, 'c' + STAFF, 1).setOrigin(0.5, 1).setDepth(st.y), offY: 130 };
-    this.upSign = this.add.text(st.x, st.y - 106, '📮 작품 올리기', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#1c0f08',
+    this.upSign = this.add.text(st.x, st.y - 106, '☕ 주문 · 작품 올리기', { fontFamily: FONT, fontSize: '16px', fontStyle: '700', color: '#1c0f08',
       backgroundColor: '#ffcf6b', padding: { x: 8, y: 5 }, resolution: 2 }).setOrigin(0.5, 1).setDepth(7001);
     this.tweens.add({ targets: this.upSign, y: '-=8', yoyo: true, repeat: -1, duration: 600, ease: 'Sine.inOut' });
 
@@ -132,7 +166,7 @@ class Cafe extends Phaser.Scene {
     // NPC: 첫 테이블 왼쪽에 모여 작업 (노트북 화면 빛, 살짝 들썩)
     this.npcs = MAP.npcs.map((n, i) => {
       const spr = this.add.sprite(n.x, n.y, 'c' + NPC_CHARS[i % NPC_CHARS.length], SIT).setOrigin(0.5, 1).setDepth(n.d);
-      this.add.image(n.x, n.ty - 78, 'laptop_front').setOrigin(0.5, 1).setDepth(n.ty + 2);
+      this.add.image(n.x, n.ty - 78, 'laptop_back').setOrigin(0.5, 1).setDepth(n.ty + 2);
       this.tweens.add({ targets: spr, y: n.y - 2, yoyo: true, repeat: -1, duration: 260 + i * 70, delay: i * 150, hold: 120 });
       return { spr, lines: NPC_LINES[i % NPC_LINES.length], t: 0, offY: 100, x: n.x, y: n.y };
     });
@@ -254,7 +288,8 @@ class Cafe extends Phaser.Scene {
     this.inter = this.inter.filter(it => !(it.kind === 'seat' && it.seat.deco));
     [...this.npcs, ...this.guests].forEach(n => this.inter.push({ kind: 'npc', n, x: n.x, y: n.y, r: 100 }));
     MAP.props.filter(p => p[0] === 'bookshelf').forEach(([, x, y], i) => this.inter.push({ kind: 'book', b: i, x, y: y + 30, r: 90 }));
-    this.inter.push({ kind: 'staff', x: MAP.staff.x, y: MAP.staff.y + 40, r: 100 });
+    FRAMES.forEach((f, i) => { if (this.textures.exists(f.k)) this.inter.push({ kind: 'frame', i, x: f.x, y: WALL_H + 30, r: 80 }); });
+    this.inter.push({ kind: 'staff', x: MAP.staff.x, y: MAP.counter.y + 30, r: 110 });   // 카운터 앞에서 주문
     this.near = undefined; this.showCard(null);
   }
 
@@ -266,16 +301,17 @@ class Cafe extends Phaser.Scene {
     else if (it.kind === 'npc') { const n = it.n; this.bubble(n, n.lines[Math.min(n.t, 2)], 4000); n.t++; }
     else if (it.kind === 'book') openBook(it.b, 0);
     else if (it.kind === 'staff') openStaff();
+    else if (it.kind === 'frame') openFrame(it.i);
   }
   sit(seat) {
     this.sitting = seat; this.z = 0; this.vz = 0;
-    this.me.anims.stop(); this.me.setFrame(SIT);
+    sitPose(this.me);
     this.myLap?.destroy(); this.myLap = null;
     if (seat.slot && !seat.slot.work) this.myLap = this.openLap(seat.x, seat.slot.y, seat.slot.ty);   // 12/18: 앉으면 노트북이 펴짐
     this.sendMove(true);
   }
   openLap(x, y, ty) {
-    const lap = this.add.image(x, y, 'laptop_front').setOrigin(0.5, 1).setDepth(ty + 2).setScale(1, 0.1);
+    const lap = this.add.image(x, y, 'laptop_back').setOrigin(0.5, 1).setDepth(ty + 2).setScale(1, 0.1);   // 내가 보는 노트북 = 남에겐 뒷면
     this.tweens.add({ targets: lap, scaleY: 1, duration: 280, ease: 'Back.out' });
     return lap;
   }
@@ -294,7 +330,7 @@ class Cafe extends Phaser.Scene {
   say(t) { this.bubble(this.mine, t); this.room.chat({ id: S.me.id, nick: S.me.nickname, t }); chatLog(S.me.nickname, t, true); }
 
   setChar(c) {
-    this.myChar = c; if (!this.sitting) this.me.setTexture('c' + c, FACE[this.dir]); else this.me.setTexture('c' + c, SIT);
+    this.myChar = c; this.me.setTexture('c' + c); if (!this.sitting) face(this.me, c, this.dir); else sitPose(this.me);
     this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.pos.x, y: this.pos.y });
   }
 
@@ -322,14 +358,14 @@ class Cafe extends Phaser.Scene {
       }
       if (o.seat) {
         o.fx = o.seat[0]; o.fy = o.seat[1];
-        o.spr.anims.stop(); o.spr.setFrame(SIT); o.spr.setPosition(o.fx, o.fy); o.spr.setDepth(o.seat[2]);
+        sitPose(o.spr); o.spr.setPosition(o.fx, o.fy); o.spr.setDepth(o.seat[2]);
       } else {
         o.fx = o.fx ?? o.spr.x; o.fy = o.fy ?? o.spr.y;
         const dx = o.tx - o.fx, dy = o.ty - o.fy, dist = Math.hypot(dx, dy);
         const step = Math.min(dist, Math.max(SPEED * (o.run ? RUN : 1) * 1.15, dist * 4) * dt);
         if (dist > 1) { o.fx += dx / dist * step; o.fy += dy / dist * step; }
-        if (dist > 3 || o.moving) { o.spr.anims.play(`${o.char}-${o.d}`, true); o.spr.anims.timeScale = o.run ? 1.6 : 1; }
-        else { o.spr.anims.stop(); o.spr.setFrame(FACE[o.d] ?? 1); }
+        if (dist > 3 || o.moving) { walk(o.spr, o.char, o.d); o.spr.anims.timeScale = o.run ? 1.6 : 1; }
+        else face(o.spr, o.char, o.d);
         o.spr.setPosition(o.fx, o.fy - o.z).setDepth(o.fy);
       }
       o.label.setPosition(o.spr.x, o.spr.y - 104);
@@ -392,12 +428,13 @@ class Cafe extends Phaser.Scene {
       if (!this.blocked(nx, ny)) { this.pos.x = nx; this.pos.y = ny; }
       else if (!this.blocked(nx, this.pos.y)) this.pos.x = nx;
       else if (!this.blocked(this.pos.x, ny)) this.pos.y = ny;
-      this.dir = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
-      this.me.anims.play(`${this.myChar}-${this.dir}`, true);
+      const ax = Math.abs(vx), ay = Math.abs(vy);
+      this.dir = ax > 0.38 && ay > 0.38 ? (vy > 0 ? 'd' : 'u') + (vx > 0 ? 'r' : 'l')   // 대각선 (22.5°~67.5°)
+        : ax > ay ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
+      walk(this.me, this.myChar, this.dir);
       this.me.anims.timeScale = this.running ? 1.6 : 1;
     } else if (!this.sitting) {
-      this.me.anims.stop();
-      this.me.setFrame(FACE[this.dir]);
+      face(this.me, this.myChar, this.dir);
     }
     // 점프
     if (this.z > 0 || this.vz) { this.vz -= GRAV * dt; this.z += this.vz * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; this.jumps = 0; } }
@@ -420,7 +457,7 @@ class Cafe extends Phaser.Scene {
       const tip = document.getElementById('tip');
       tip.classList.toggle('hidden', !best);
       if (best) {
-        const what = { work: '작품 보기', seat: best.w ? '앉아서 작품 보기' : '앉기', npc: '말 걸기', staff: '작품 올리기 · 안내', book: '책 펼치기' }[best.kind];
+        const what = { work: '작품 보기', seat: best.w ? '앉아서 작품 보기' : '앉기', npc: '말 걸기', staff: '주문판 (작품 올리기·고치기)', book: '책 펼치기', frame: '액자 보기' }[best.kind];
         tip.textContent = TOUCH ? `눌러서 ${what}` : `E  ${what}`;
       }
     }
@@ -436,7 +473,7 @@ function drawMinimap(sc) {
   mctx.fillStyle = '#1c0f08'; mctx.fillRect(0, 0, mm.width, WALL_H * s);
   mctx.fillStyle = '#d89a5c';
   for (const [k, x, y, sc2] of MAP.props) {
-    const sz = { table_long: [LONG_W, 90], table4: [192, 90], table2: [96, 80], table_round: [96, 70], sofa: [200, 60], counter: [260, 80] }[k];
+    const sz = { table_long: [LONG_W, 90], table4: [192, 90], table2: [96, 80], table_round: [96, 70], sofa: [200, 60], counter: [300, 80] }[k];
     if (!sz) continue;
     if (k === 'counter') mctx.fillStyle = '#d9a35a';
     mctx.fillRect((x - sz[0] / 2) * s, (y - sz[1]) * s, sz[0] * s, sz[1] * s);
@@ -506,12 +543,53 @@ function openBook(shelf, i) {
   b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => openBook(shelf, i + +x.dataset.d));
 }
 
-// ── 카운터 직원: 안내 + 작품 올리기 (12/18)
+// ── 카운터 = 주문판 (12/18 프로브: 직원은 커피머신 뒤, E → 메뉴에서 고르기)
+const MENU = [
+  ['up', '☕', '작품 올리기', '웹앱 주소를 주시면 노트북 하나에 켜 드려요'],
+  ['edit', '✏️', '내 작품 고치기', '주소·제목·이야기·썸네일 바꾸기, 내리기'],
+  ['list', '📋', '작품 목록', '올라온 작품을 한눈에'],
+  ['help', '❔', '안내', '조작법 · 하트 규칙'],
+];
 function openStaff() {
-  const b = showModal(`<h2>☕ 카운터</h2><p>어서 오세요! 방과후 작업실 카페예요.</p><p>${esc(STAFF_LINE[S.me.vote_state] || STAFF_LINE.before)}</p>
-    <div class="row"><button class="px hot" data-a="up">📮 내 작품 올리기</button><button class="px" data-a="list">목록으로 보기</button></div>`);
-  b.querySelector('[data-a=up]').onclick = () => needName('작품을 올리려면').then(() => openUpload());
-  b.querySelector('[data-a=list]').onclick = openList;
+  const closed = S.me.vote_state === 'closed';
+  const b = showModal(`<div class="menu-board"><div class="mb-head">MENU <span>방과후 작업실 카페</span></div>
+    <p class="mb-say">“${esc(STAFF_LINE[S.me.vote_state] || STAFF_LINE.before)}”</p>
+    <div class="mb-items">${MENU.map(([k, ic, t, d]) => `<button class="mb-item" data-a="${k}" ${closed && k !== 'list' && k !== 'help' ? 'disabled' : ''}>
+      <span class="mb-ic">${ic}</span><span class="mb-t">${t}</span><span class="mb-dot"></span><span class="mb-d">${d}</span></button>`).join('')}</div>
+    ${closed ? '<p class="note">마감돼서 올리기·고치기는 닫혔어요.</p>' : ''}</div>`);
+  const on = (k, f) => { const el = b.querySelector(`[data-a=${k}]`); if (el && !el.disabled) el.onclick = f; };
+  on('up', () => needName('작품을 올리려면').then(() => openUpload()));
+  on('edit', openMine);
+  on('list', openList);
+  on('help', openHelp);
+}
+function openMine() {
+  const mine = S.works.filter(w => w.mine);
+  if (mine.length === 1) return openUpload(mine[0]);
+  if (!mine.length) {
+    const b = showModal(`<h2>✏️ 내 작품 고치기</h2><p>이 기기로 올린 작품이 없어요.</p>
+      ${S.me.named ? '<p class="note">다른 기기로 올렸다면 그 기기에서 고쳐 주세요.</p>'
+        : `<p class="note">다른 기기로 올렸다면, 그때 넣은 실명과 숫자 4자리를 넣으면 여기서도 고칠 수 있어요.</p>
+           <div class="row"><button class="px" data-a="claim">실명 넣기</button></div>`}`);
+    const c = b.querySelector('[data-a=claim]');
+    if (c) c.onclick = () => needName('내 작품을 불러오려면').then(() => { if (S.works.some(w => w.mine)) openMine(); else hideModal(); });
+    return;
+  }
+  const b = showModal(`<h2>✏️ 어느 작품을 고칠까요?</h2><div class="list">${mine.map(w => `<div class="item" data-id="${w.id}">
+    <div class="thumb">${w.thumb_url ? `<img src="${esc(w.thumb_url)}" alt="">` : esc(w.title)}</div><b>${esc(w.title)}</b></div>`).join('')}</div>`, { wide: true });
+  b.querySelectorAll('.item').forEach(el => el.onclick = () => openUpload(byId(+el.dataset.id)));
+}
+function openFrame(i) {
+  const f = FRAMES[i];
+  showModal(`<h2>🖼️ ${esc(f.name)} <span class="note">${esc(f.who)}</span></h2><img class="frame-big" src="assets/${f.k}.png" alt=""><p>${esc(f.l)}</p>`);
+}
+function openHelp() {
+  showModal(`<h2>❔ 안내</h2>
+    <h4>움직이기</h4><p>방향키·WASD로 걷고, Shift를 누르면 달려요. 스페이스는 점프. 폰은 왼쪽 아래 조이스틱(끝까지 밀면 달리기).</p>
+    <h4>E 키 (폰은 화면 아래 안내 띠)</h4><p>노트북 앞에서 작품 보기 · 의자에서 앉기 · 손님에게 말 걸기 · 책장에서 책 펼치기 · 액자 보기 · 카운터 주문판.</p>
+    <h4>채팅</h4><p>Enter를 누르고 쓰면 머리 위 말풍선으로 보여요. 저장되지 않아요.</p>
+    <h4>하트</h4><p>투표가 열리면 마음에 드는 작품 2개에 하트를 눌러요. 내 작품엔 못 눌러요. 하트 수와 만든 사람은 마감 때까지 비밀이에요.</p>
+    <h4>작품 고치기</h4><p>올린 기기에서 카운터 → ✏️ 내 작품 고치기. 다른 기기라면 그때 넣은 실명과 숫자 4자리로 불러와요.</p>`);
 }
 
 // ── 작품 창 (←→로 다음 작품: 이번 접속의 무작위 순서대로)

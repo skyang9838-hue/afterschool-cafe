@@ -64,7 +64,7 @@ export function buildMap(nTables = 2, hasLong = false) {
   }
 
   // ── 오른쪽 위: 카운터·케이크 (직원은 카운터 뒤, 여기서 작품 올리기)
-  const counter = { x: 1400, y: 340 };
+  const counter = { x: 1370, y: 340 };   // 12/18: 앞판 낮은 새 카운터(300px), 머신은 오른쪽 끝
   P('counter', counter.x, counter.y); P('cake', 1580, 340); P('plant', 1620, 380);
   P('bookshelf', 1560, 640); P('plant', 1610, 900);
   glows.push([counter.x, 260]);
@@ -72,8 +72,8 @@ export function buildMap(nTables = 2, hasLong = false) {
   // ── 가장자리 화분
   for (const [x, y] of [[30, H - 5], [640, H - 5], [1180, H - 5], [1610, H - 5]]) P('plant', x, y);
 
-  const staff = { x: counter.x - 165, y: counter.y + 24 };   // 카운터 왼쪽 앞에 선 직원 (뒤에 두면 카운터에 가려짐)
-  const block = [[0, 0, W, WALL_H], [staff.x - 22, staff.y - 16, 44, 16]];
+  const staff = { x: counter.x - 40, y: counter.y - 55 };   // 12/18: 카운터 뒤(빈 상판 쪽)에 선 직원 — 가슴 위만 보임
+  const block = [[0, 0, W, WALL_H]];
   // 작품 순서: NPC 바로 옆부터. 테이블마다 앞쪽(지나가며 보기 쉬움) → 뒤쪽 의자 자리(앉으면 열림) → 다음 테이블
   const slots = [];
   for (let t = 0; t < nTables; t++) {
