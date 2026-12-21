@@ -1,4 +1,5 @@
 // 방과후 작업실 카페 — 큰 테이블·걷기/달리기/점프·앉기·말 걸기·채팅·미니맵·노트북=작품·하트·같이 보이기
+import { enterSound } from './sound.js';
 import Phaser from 'phaser';
 import { W, WALL_H, LONG_W, TX, buildMap, footBlocks, tablesFor } from './map.js';
 import * as net from './net.js';
@@ -807,6 +808,7 @@ function entry() {
 (async () => {
   S.me = await net.start();
   if (!S.me) S.me = await entry();
+  enterSound();
   S.works = await net.listWorks();
   await Promise.race([document.fonts.load('16px Galmuri11'), new Promise(r => setTimeout(r, 2500))]).catch(() => {});   // 캔버스 글자가 옛 글꼴로 굳지 않게
   window.__game = new Phaser.Game({
