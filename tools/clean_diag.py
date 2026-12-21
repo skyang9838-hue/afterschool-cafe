@@ -1,5 +1,5 @@
 """AI 대각선 걷기 시트(가로4 x 세로2, 마젠타 배경) -> 기존 캐릭터 시트 아래에 2줄 붙이기 (12/18).
-사용: python clean_diag.py diag.png public/assets/chars/NN.png
+사용: python clean_diag.py diag.png "docs/그림/캐릭터 시트/NN.png"  (그다음 무손실 WebP로 바꿔 public/assets/chars/NN.webp)
 줄: 0 왼쪽-아래 걷기(dl), 1 왼쪽-위 걷기(ul). 오른쪽은 게임에서 뒤집어 씀.
 크기: 기존 시트의 '앞 걷기 2번째 칸' 키와 같게 맞춤. 이미 7줄이면 6·7줄을 바꿔 끼움.
 """
