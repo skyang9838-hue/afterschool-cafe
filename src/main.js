@@ -61,7 +61,7 @@ const DIAG_ROW = { dl: 5, ul: 6 };
 let SCENE = null;
 const hasDiag = c => SCENE?.textures.get('c' + c).frameTotal > 28;
 function look(c, d) {   // → [애니 이름, 서 있는 칸, 뒤집기]
-  if (d && d.length === 2) {
+  if (/^[du][lr]$/.test(d)) {   // 'up'도 두 글자라 길이로 보면 안 됨
     const flip = d[1] === 'r', base = d[0] + 'l';
     if (hasDiag(c)) return [`${c}-${base}`, DIAG_ROW[base] * 4 + 1, flip];
     d = flip ? 'right' : 'left';
@@ -112,7 +112,7 @@ class Cafe extends Phaser.Scene {
       'plant', 'bookshelf', 'mug', 'floor', 'wall_window', 'wall_plain', 'pendant', 'counter', 'cake', 'rug_rect', 'rug_round'];
     names.forEach(n => this.load.image(n, `assets/${n}.png`));
     FRAMES.forEach(f => this.load.image(f.k, `assets/${f.k}.png`));
-    [...CHARS, STAFF].forEach(c => this.load.spritesheet('c' + c, `assets/chars/${c}.png`, { frameWidth: 64, frameHeight: 102 }));
+    [...CHARS, STAFF].forEach(c => this.load.spritesheet('c' + c, `assets/chars/${c}.webp`, { frameWidth: 64, frameHeight: 102 }));
   }
 
   create() {
@@ -699,7 +699,7 @@ function openList() {
 // ── 내 캐릭터·별명 바꾸기
 function openMe() {
   const b = showModal(`<h2>나</h2>` + form([{ name: 'nick', label: '별명 (머리 위에 보여요)', value: S.me.nickname, max: 12 }], '별명 바꾸기') +
-    `<h3>캐릭터</h3><div class="chars">${CHARS.map(c => `<button class="ch ${c === S.me.char ? 'on' : ''}" data-c="${c}" style="background-image:url(assets/chars/${c}.png)"></button>`).join('')}</div>`);
+    `<h3>캐릭터</h3><div class="chars">${CHARS.map(c => `<button class="ch ${c === S.me.char ? 'on' : ''}" data-c="${c}" style="background-image:url(assets/chars/${c}.webp)"></button>`).join('')}</div>`);
   bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.pos.x, y: window.__scene.pos.y }); hideModal(); });
   b.querySelectorAll('.ch').forEach(el => el.onclick = async () => {
     S.me = await net.updateMe(null, el.dataset.c); window.__scene?.setChar(el.dataset.c);
@@ -769,7 +769,7 @@ function entry() {
     <div class="t-keys">${keys.map(([k, d]) => `<div><span class="kbd">${esc(k)}</span><span>${esc(d)}</span></div>`).join('')}</div>`;
     document.body.append(el);
     const walker = el.querySelector('.t-walker'), nick = el.querySelector('#t-nick');
-    const show = () => walker.style.backgroundImage = `url(assets/chars/${CHARS[ci]}.png)`;
+    const show = () => walker.style.backgroundImage = `url(assets/chars/${CHARS[ci]}.webp)`;
     show();
     el.querySelectorAll('.t-arrow').forEach(b => b.onclick = () => { ci = (ci + +b.dataset.d + CHARS.length) % CHARS.length; show(); });
     nick.value = `손님 ${10 + Math.floor(Math.random() * 90)}`;
