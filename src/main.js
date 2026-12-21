@@ -532,16 +532,30 @@ if (TOUCH) {
 }
 document.getElementById('tip').onclick = () => window.__scene?.interact();
 
-// ── 책장: 클로드 코드 책 한 권 펼치기, ◀ ▶로 다른 권 (12/18)
+// ── 책장: 클로드 코드 책 한 권 펼치기 (12/18). 12/22: 스페이스·→·오른쪽 절반 = 다음, ←·왼쪽 절반 = 앞. 마지막 권에서 넘기면 닫힘
+let turnBook = null;   // 펼친 책 넘기기 (+1 / -1)
 function openBook(shelf, i) {
-  const sh = SHELVES[shelf % SHELVES.length], n = sh.books.length;
-  i = ((i % n) + n) % n;
+  const sh = SHELVES[shelf % SHELVES.length], n = sh.books.length, last = i === n - 1;
   const bk = BOOKS[sh.books[i]];
   const b = showModal(`<div class="book"><div class="book-n">📚 책장 ${shelf % SHELVES.length + 1} · ${esc(sh.name)} · ${i + 1}/${n}</div>
     <h2>${esc(bk.t)}</h2><ul>${bk.l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-    <div class="row"><button class="px" data-d="-1">◀ 앞 권</button><button class="px" data-d="1">다음 권 ▶</button></div></div>`);
-  b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => openBook(shelf, i + +x.dataset.d));
+    <div class="row"><button class="px" data-d="-1" ${i ? '' : 'disabled'}>◀ 앞 권</button><button class="px" data-d="1">${last ? '책 닫기' : '다음 권 ▶'}</button></div>
+    <p class="note">${TOUCH ? '책 오른쪽을 누르면 다음, 왼쪽은 앞 권' : '스페이스·→ 다음 · ← 앞 권 · ESC 닫기'}</p></div>`, { close: () => { turnBook = null; } });
+  turnBook = d => { if (d > 0 && last) hideModal(); else if (i + d >= 0) openBook(shelf, i + d); };
+  b.querySelector('.book').onclick = e => {
+    const bt = e.target.closest('button');
+    if (bt) return turnBook(+bt.dataset.d);
+    if (String(getSelection())) return;   // 글을 끌어 고르는 중이면 안 넘김
+    const r = e.currentTarget.getBoundingClientRect();
+    turnBook(e.clientX > r.left + r.width / 2 ? 1 : -1);
+  };
 }
+document.addEventListener('keydown', e => {
+  const d = { Space: 1, ArrowRight: 1, ArrowLeft: -1 }[e.code];
+  if (!turnBook || !d) return;
+  e.preventDefault(); e.stopPropagation();   // 책을 닫은 스페이스로 점프까지 하지 않게
+  if (!e.repeat) turnBook(d);
+});
 
 // ── 카운터 = 주문판 (12/18 프로브: 직원은 커피머신 뒤, E → 메뉴에서 고르기)
 const MENU = [

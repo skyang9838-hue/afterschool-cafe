@@ -141,6 +141,7 @@ html,body,button.px,button.px.t-go,#t-nick,.kbd,form.f input,a.btn,#chat-in{font
 .book ul{margin:0 0 6px;padding-left:22px;line-height:1.8}
 .book li{margin:4px 0}
 .book button.px{font-size:17px}
+.book .note{color:#8a5a34;margin:10px 0 0;text-align:center}
 #modal .card:has(.book) .close{color:#3a2210;z-index:2;right:22px;top:20px}
 /* 12/18 카운터 주문판 */
 .menu-board{background:#1b2a22;border:6px solid #6b4128;box-shadow:inset 0 0 0 3px #3a2416;padding:18px 20px;color:#f3ead8}
