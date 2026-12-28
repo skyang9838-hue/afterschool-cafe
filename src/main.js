@@ -3,6 +3,7 @@ import { enterSound } from './sound.js';
 import Phaser from 'phaser';
 import { W, WALL_H, LONG_W, TX, buildMap, footBlocks, tablesFor } from './map.js';
 import * as net from './net.js';
+import { startWho, setPeople, setMe, gotDm } from './who.js';
 import { esc, showModal, hideModal, modalOpen, form, bindForm } from './ui.js';
 
 const ZOOM = 1.25;                  // 12/18 사용자: 1.5배는 너무 큼 → 예전(1배)과의 중간
@@ -208,14 +209,16 @@ class Cafe extends Phaser.Scene {
 
   joinNet() {   // 처음 + 실명 넣다가 다른 기기의 나로 합쳐졌을 때 (id가 바뀜)
     this.sentAt = 0; this.lastSent = null;
+    startWho({ id: S.me.id, nick: S.me.nickname, char: this.myChar }, { send: (to, t) => this.room.dm(to, t), notice: chatNotice });
     this.room = net.joinRoom({ ...S.me, x: this.pos.x, y: this.pos.y }, {
-      onState: list => { for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
+      onState: list => { setPeople(list); for (const p of list) if (p.id !== S.me.id) this.upsertOther(p); },
       onLeave: id => { const o = this.others.get(id); if (o) { o.spr.destroy(); o.label.destroy(); o.bub?.destroy(); o.lap?.destroy(); this.others.delete(id); } },
       onMove: m => { const o = this.upsertOther(m); o.tx = m.x; o.ty = m.y; o.d = m.d; o.moving = m.m; o.run = m.r; o.seat = m.s || null;
         if (Math.hypot(o.spr.x - m.x, o.spr.y - m.y) > 300) o.spr.setPosition(m.x, m.y); },
       onJump: j => { const o = this.others.get(j.id); if (o && o.z <= 0) o.vz = JUMP_V; },
       onChat: c => { const o = this.others.get(c.id); if (o) this.bubble(o, c.t); chatLog(c.nick, c.t); },
       onJoin: () => { this.lastSent = null; },
+      onDm: gotDm,
     });
   }
 
@@ -332,6 +335,7 @@ class Cafe extends Phaser.Scene {
 
   setChar(c) {
     this.myChar = c; this.me.setTexture('c' + c); if (!this.sitting) face(this.me, c, this.dir); else sitPose(this.me);
+    setMe({ id: S.me.id, nick: S.me.nickname, char: c });
     this.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: c, x: this.pos.x, y: this.pos.y });
   }
 
@@ -500,12 +504,18 @@ chatIn.addEventListener('keydown', e => {
   if (t && Date.now() - chatAt > 1000) { chatAt = Date.now(); window.__scene?.say(t); }
   closeChat();
 });
-function chatLog(nick, t, mine) {
+function chatLog(nick, t, mine) { chatLine(`<b${mine ? ' class="me"' : ''}>${esc(nick)}</b> ${esc(t)}`); }
+function chatNotice(html, onclick) {   // 들어왔어요·개인챗 알림. html은 who.js가 esc 해서 줌
+  const d = chatLine(html); d.classList.add('sys');
+  if (onclick) { d.classList.add('go'); d.onclick = onclick; }
+}
+function chatLine(html) {
   const d = document.createElement('div');
-  d.innerHTML = `<b${mine ? ' class="me"' : ''}>${esc(nick)}</b> ${esc(t)}`;
+  d.innerHTML = html;
   chatLines.append(d);
   while (chatLines.children.length > 6) chatLines.firstChild.remove();
   setTimeout(() => d.classList.add('old'), 20000);
+  return d;
 }
 
 // 폰: 왼쪽 아래 고정 조이스틱 + 오른쪽 아래 점프·채팅 단추 (터치 기기에서만 보임)
@@ -715,7 +725,7 @@ function openList() {
 function openMe() {
   const b = showModal(`<h2>나</h2>` + form([{ name: 'nick', label: '별명 (머리 위에 보여요)', value: S.me.nickname, max: 12 }], '별명 바꾸기') +
     `<h3>캐릭터</h3><div class="chars">${CHARS.map(c => `<button class="ch ${c === S.me.char ? 'on' : ''}" data-c="${c}" style="background-image:url(assets/chars/${c}.webp)"></button>`).join('')}</div>`);
-  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.pos.x, y: window.__scene.pos.y }); hideModal(); });
+  bindForm(b, async v => { S.me = await net.updateMe(v.nick, null); setMe({ id: S.me.id, nick: S.me.nickname, char: S.me.char }); window.__scene?.room?.retrack?.({ id: S.me.id, nick: S.me.nickname, char: S.me.char, x: window.__scene.pos.x, y: window.__scene.pos.y }); hideModal(); });
   b.querySelectorAll('.ch').forEach(el => el.onclick = async () => {
     S.me = await net.updateMe(null, el.dataset.c); window.__scene?.setChar(el.dataset.c);
     b.querySelectorAll('.ch').forEach(x => x.classList.toggle('on', x === el));

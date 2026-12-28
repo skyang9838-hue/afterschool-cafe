@@ -50,23 +50,57 @@ export const saveWork = w => ONLINE
 export const deleteWork = id => ONLINE ? rpc('delete_work', { p_id: id }) : fake.deleteWork(id);
 export const toggleHeart = id => ONLINE ? rpc('toggle_heart', { p_work: id }) : fake.toggleHeart(id);
 
+// ── 개인챗 잠그기: 방송은 모두가 받으므로 받는 사람 열쇠로만 풀리게 (ECDH → AES-GCM). 열쇠는 접속마다 새로, 저장 안 함
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const EC = { name: 'ECDH', namedCurve: 'P-256' };
+async function sealer() {
+  const pair = await crypto.subtle.generateKey(EC, false, ['deriveKey']);
+  const pk = b64(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const shared = async other => crypto.subtle.deriveKey({ name: 'ECDH', public: await crypto.subtle.importKey('raw', unb64(other), EC, false, []) },
+    pair.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return {
+    pk,
+    async seal(to, text) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      return { to, iv: b64(iv), c: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await shared(to), new TextEncoder().encode(text))) };
+    },
+    async unseal(from, m) { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(m.iv) }, await shared(from), unb64(m.c))); },
+  };
+}
+
 // ── 같이 보이기 (Realtime). 위치는 DB에 안 남김: Presence(누가 있나) + Broadcast(움직임·이모티콘)
-// h = { onState(list), onMove(msg), onJump(msg), onChat(msg), onLeave(id) }. 채팅은 저장 안 함 (12/18)
+// h = { onState(list), onMove(msg), onJump(msg), onChat(msg), onLeave(id), onDm(id, text) }. 채팅은 저장 안 함 (12/18)
 export function joinRoom(me, h) {
-  if (!ONLINE) return { move() {}, jump() {}, chat() {}, retrack() {}, leave() {} };
-  const ch = sb.channel('cafe', { config: { presence: { key: me.id }, broadcast: { self: false } } });
+  if (!ONLINE) return { move() {}, jump() {}, chat() {}, async dm() { throw new Error('연습 모드에서는 못 보내요'); }, retrack() {}, leave() {} };
+  const ch = sb.channel(import.meta.env.VITE_ROOM || 'cafe', { config: { presence: { key: me.id }, broadcast: { self: false } } });
+  let info = { id: me.id, nick: me.nickname, char: me.char, x: me.x, y: me.y }, on = false;
+  const box = sealer().catch(() => null);
+  const track = async () => { const b = await box; return ch.track(b ? { ...info, pk: b.pk } : info); };
+  const metas = id => ch.presenceState()[id] || [];   // 한 사람이 탭·기기를 여럿 열면 여럿
   ch.on('presence', { event: 'sync' }, () => h.onState(Object.values(ch.presenceState()).map(a => a[0])))
     .on('presence', { event: 'leave' }, ({ key }) => h.onLeave(key))
     .on('presence', { event: 'join' }, ({ key }) => { if (key !== me.id) h.onJoin?.(key); })
     .on('broadcast', { event: 'mv' }, ({ payload }) => h.onMove(payload))
     .on('broadcast', { event: 'jp' }, ({ payload }) => h.onJump(payload))
     .on('broadcast', { event: 'ch' }, ({ payload }) => h.onChat(payload))
-    .subscribe(st => { if (st === 'SUBSCRIBED') ch.track({ id: me.id, nick: me.nickname, char: me.char, x: me.x, y: me.y }); });
+    .on('broadcast', { event: 'dm' }, async ({ payload: p }) => {
+      const b = await box, m = b && p.m?.find(x => x.to === b.pk);
+      if (!m || !metas(p.id).some(x => x.pk === p.pk)) return;   // 나에게 온 게 아니거나, 그 사람 열쇠가 아님
+      try { h.onDm?.(p.id, await b.unseal(p.pk, m)); } catch { /* 못 푸는 글은 버림 */ }
+    })
+    .subscribe(st => { on = st === 'SUBSCRIBED'; if (on) track(); });
   return {
     move: m => ch.send({ type: 'broadcast', event: 'mv', payload: m }),
     jump: j => ch.send({ type: 'broadcast', event: 'jp', payload: j }),
     chat: c => ch.send({ type: 'broadcast', event: 'ch', payload: { ...c, t: String(c.t).slice(0, 60) } }),
-    retrack: p => ch.track(p),   // 별명·캐릭터 바뀌었을 때
+    async dm(to, text) {
+      const b = await box, keys = metas(to).map(x => x.pk).filter(Boolean);
+      if (!b || !keys.length) throw new Error('지금은 보낼 수 없어요. 상대가 새로고침하면 될 수도 있어요.');
+      const m = await Promise.all(keys.map(k => b.seal(k, String(text).slice(0, 200))));
+      if (!on || await ch.send({ type: 'broadcast', event: 'dm', payload: { id: me.id, pk: b.pk, m } }) !== 'ok') throw new Error('못 보냈어요. 다시 눌러 주세요.');
+    },
+    retrack: p => { info = p; return track(); },   // 별명·캐릭터 바뀌었을 때
     leave: () => sb.removeChannel(ch),
   };
 }
